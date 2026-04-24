@@ -1,0 +1,12 @@
+# Maven build output
+target/
+*.class
+BOOT-INF/
+
+# IDE
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>IdenX — Error</title>
+  <link rel="stylesheet" th:href="@{/idp.css}"/>
+  <style>
+    .error-card {
+      background: rgba(30, 12, 12, 0.82);
+      border: 1px solid rgba(220, 38, 38, 0.35);
+      backdrop-filter: blur(18px);
+      border-radius: 1.25rem;
+      padding: 2.5rem 2.75rem;
+      width: min(92vw, 560px);
+      box-shadow: 0 8px 48px rgba(0,0,0,0.55), 0 0 0 1px rgba(220,38,38,0.1);
+    }
+    .error-logo-box {
+      width: 52px; height: 52px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.5rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 4px 18px rgba(220,38,38,0.35);
+    }
+    .error-title {
+      color: #f87171;
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 0.35rem;
+    }
+    .error-status {
+      color: rgba(248,113,113,0.65);
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 1.25rem;
+    }
+    .error-message {
+      color: #fca5a5;
+      font-size: 0.98rem;
+      line-height: 1.6;
+      margin-bottom: 1.5rem;
+      padding: 0.9rem 1.1rem;
+      background: rgba(220,38,38,0.08);
+      border-radius: 0.6rem;
+      border-left: 3px solid rgba(220,38,38,0.5);
+      word-break: break-word;
+    }
+    .error-trace-toggle {
+      background: none;
+      border: 1px solid rgba(220,38,38,0.3);
+      color: rgba(248,113,113,0.7);
+      font-size: 0.82rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 0.4rem;
+      cursor: pointer;
+      margin-bottom: 0.75rem;
+      transition: background 0.15s;
+    }
+    .error-trace-toggle:hover { background: rgba(220,38,38,0.12); }
+    .error-trace {
+      font-family: "Courier New", Courier, monospace;
+      font-size: 0.75rem;
+      color: rgba(252, 165, 165, 0.7);
+      background: rgba(0,0,0,0.35);
+      border-radius: 0.6rem;
+      padding: 1rem;
+      max-height: 300px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin-bottom: 1.5rem;
+      border: 1px solid rgba(220,38,38,0.15);
+    }
+    .btn-back {
+      display: inline-block;
+      background: rgba(220,38,38,0.18);
+      border: 1px solid rgba(220,38,38,0.35);
+      color: #f87171;
+      padding: 0.65rem 1.4rem;
+      border-radius: 0.55rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s;
+    }
+    .btn-back:hover { background: rgba(220,38,38,0.3); }
+    .error-detail-grid {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.3rem 1rem;
+      font-size: 0.83rem;
+      color: rgba(248,113,113,0.65);
+      margin-bottom: 1.25rem;
+    }
+    .error-detail-grid dt { font-weight: 600; white-space: nowrap; }
+    .error-detail-grid dd { color: rgba(248,113,113,0.85); word-break: break-word; }
+  </style>
+</head>
+<body>
+
+  <div class="bg-icon bg-icon-1">⚠</div>
+  <div class="bg-icon bg-icon-2">🛡</div>
+  <div class="bg-icon bg-icon-3">🔑</div>
+  <div class="bg-icon bg-icon-4">⚠</div>
+
+  <div class="error-card">
+
+    <div class="error-logo-box">⚠</div>
+
+    <div class="error-title" th:text="${error != null ? error : 'Server Error'}">Server Error</div>
+    <div class="error-status">
+      HTTP <span th:text="${status != null ? status : '500'}">500</span>
+      &nbsp;·&nbsp;
+      <span th:text="${timestamp}"></span>
+    </div>
+
+    <div class="error-message" th:text="${message != null ? message : 'An unexpected error occurred.'}">
+      An unexpected error occurred.
+    </div>
+
+    <!-- Extra detail grid (path, exception type) -->
+    <dl class="error-detail-grid">
+      <dt th:if="${path != null}">Path</dt>
+      <dd th:if="${path != null}" th:text="${path}"></dd>
+      <dt th:if="${exception != null}">Exception</dt>
+      <dd th:if="${exception != null}" th:text="${exception}"></dd>
+    </dl>
+
+    <!-- Stack trace — toggled by button -->
+    <div th:if="${trace != null}">
+      <button class="error-trace-toggle"
+              onclick="var t=document.getElementById('trace');t.style.display=t.style.display==='none'?'block':'none';this.textContent=t.style.display==='none'?'Show stack trace':'Hide stack trace'">
+        Show stack trace
+      </button>
+      <pre id="trace" class="error-trace" style="display:none" th:text="${trace}"></pre>
+    </div>
+
+    <a class="btn-back" href="/login">← Back to login</a>
+
+  </div>
+
+</body>
+</html>

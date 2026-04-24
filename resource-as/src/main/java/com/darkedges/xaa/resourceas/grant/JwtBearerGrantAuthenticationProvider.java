@@ -1,0 +1,177 @@
+package com.darkedges.xaa.resourceas.grant;
+
+import com.darkedges.xaa.resourceas.config.ResourceAsProperties;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.util.StringUtils;
+
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Processes {@link JwtBearerGrantAuthenticationToken} requests.
+ * <p>
+ * Implements the Resource AS side of draft-ietf-oauth-identity-assertion-authz-grant §4.4:
+ * <ol>
+ *   <li>Verifies the assertion's signature using the trusted IDP's JWKS</li>
+ *   <li>Validates all required ID-JAG claims per §4.4.1:
+ *     <ul>
+ *       <li>{@code typ} header = {@code oauth-id-jag+jwt}</li>
+ *       <li>{@code iss} = trusted IDP issuer</li>
+ *       <li>{@code aud} contains this server's issuer URI</li>
+ *       <li>{@code client_id} = authenticated client's client_id</li>
+ *       <li>{@code jti} not previously seen (replay protection)</li>
+ *     </ul>
+ *   </li>
+ *   <li>Issues a standard OAuth 2.0 Bearer access token signed with this server's own key</li>
+ * </ol>
+ */
+public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvider {
+
+    private static final String EXPECTED_TYP = "oauth-id-jag+jwt";
+
+    private final JwtDecoder idpJwtDecoder;
+    private final JwtEncoder jwtEncoder;
+    private final ResourceAsProperties props;
+
+    /** In-memory JTI store for replay detection (PoC only — not suitable for production). */
+    private final Set<String> usedJtis = ConcurrentHashMap.newKeySet();
+
+    public JwtBearerGrantAuthenticationProvider(
+            JwtDecoder idpJwtDecoder,
+            JwtEncoder jwtEncoder,
+            ResourceAsProperties props) {
+        this.idpJwtDecoder = idpJwtDecoder;
+        this.jwtEncoder = jwtEncoder;
+        this.props = props;
+    }
+
+    @Override
+    public Authentication authenticate(Authentication authentication) throws AuthenticationException {
+        JwtBearerGrantAuthenticationToken grantAuth = (JwtBearerGrantAuthenticationToken) authentication;
+
+        // 1. Ensure the client is authenticated
+        Authentication clientPrincipal = grantAuth.getClientPrincipal();
+        if (!(clientPrincipal instanceof OAuth2ClientAuthenticationToken clientAuth)
+                || !clientAuth.isAuthenticated()) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_CLIENT);
+        }
+        RegisteredClient registeredClient = clientAuth.getRegisteredClient();
+        assert registeredClient != null;
+
+        // 2. Decode assertion — validates signature against IDP's JWKS and checks exp/nbf
+        Jwt idJag;
+        try {
+            idJag = idpJwtDecoder.decode(grantAuth.getAssertion());
+        } catch (JwtException e) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT, "Invalid assertion: " + e.getMessage(), null));
+        }
+
+        // 3. Validate typ header = oauth-id-jag+jwt  (§4.4.1 / RFC 8725 §3.11)
+        Object typ = idJag.getHeaders().get("typ");
+        if (!EXPECTED_TYP.equals(typ)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT,
+                    "typ header must be oauth-id-jag+jwt, got: " + typ, null));
+        }
+
+        // 4. Validate iss = trusted IDP issuer
+        String iss = idJag.getIssuer() != null ? idJag.getIssuer().toString() : null;
+        if (!props.getTrustedIdpIssuer().equals(iss)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT, "Untrusted issuer: " + iss, null));
+        }
+
+        // 5. Validate aud contains this server's issuer URI
+        List<String> aud = idJag.getAudience();
+        if (aud == null || !aud.contains(props.getIssuer())) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT,
+                    "ID-JAG aud does not include this server's issuer: " + props.getIssuer(), null));
+        }
+
+        // 6. Validate client_id claim matches authenticated client (§4.4.1)
+        String clientIdClaim = idJag.getClaimAsString("client_id");
+        if (!registeredClient.getClientId().equals(clientIdClaim)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT,
+                    "ID-JAG client_id claim '" + clientIdClaim
+                            + "' does not match authenticated client '"
+                            + registeredClient.getClientId() + "'", null));
+        }
+
+        // 7. JTI replay detection
+        String jti = idJag.getId();
+        if (!StringUtils.hasText(jti) || !usedJtis.add(jti)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT,
+                    "ID-JAG jti has already been used or is missing", null));
+        }
+
+        // 8. Extract identity information from the ID-JAG
+        String sub = idJag.getSubject();
+        String email = idJag.getClaimAsString("email");
+        String scopeStr = idJag.getClaimAsString("scope");
+        Set<String> scopes = StringUtils.hasText(scopeStr)
+                ? Set.of(scopeStr.split("\\s+"))
+                : Collections.emptySet();
+
+        // 9. Issue a standard access token signed with this server's own key
+        Instant now = Instant.now();
+        Instant expiresAt = now.plusSeconds(86400); // 24 h access token
+
+        JwsHeader jwsHeader = JwsHeader.with(SignatureAlgorithm.RS256).build();
+
+        JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
+                .id(UUID.randomUUID().toString())
+                .issuer(props.getIssuer())                             // iss = Resource AS
+                .subject(sub)                                          // sub = user from ID-JAG
+                .audience(List.of("http://api.xaa.darkedges.com:9002")) // aud = Resource Server
+                .issuedAt(now)
+                .expiresAt(expiresAt)
+                .claim("scope", StringUtils.hasText(scopeStr) ? scopeStr : "");
+
+        if (StringUtils.hasText(email)) {
+            claimsBuilder.claim("email", email);
+        }
+        claimsBuilder.claim("client_id", registeredClient.getClientId());
+
+        Jwt accessJwt = jwtEncoder.encode(JwtEncoderParameters.from(jwsHeader, claimsBuilder.build()));
+
+        OAuth2AccessToken accessToken = new OAuth2AccessToken(
+                OAuth2AccessToken.TokenType.BEARER,
+                accessJwt.getTokenValue(),
+                now,
+                expiresAt,
+                scopes);
+
+        return new OAuth2AccessTokenAuthenticationToken(
+                registeredClient, clientPrincipal, accessToken);
+    }
+
+    @Override
+    public boolean supports(Class<?> authentication) {
+        return JwtBearerGrantAuthenticationToken.class.isAssignableFrom(authentication);
+    }
+}

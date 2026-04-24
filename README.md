@@ -1,0 +1,155 @@
+# XAA ID-JAG Proof of Concept
+
+A proof-of-concept implementation of the Identity Assertion JWT Authorization Grant (ID-JAG), combining RFC 8693 Token Exchange and RFC 7523 JWT Authorization Grant to enable cross-domain identity propagation without exposing user credentials to downstream services.
+
+## Overview
+
+The flow allows a client application to exchange an ID Token issued by a trusted Identity Provider (IDP) for an access token scoped to a downstream Resource Authorization Server, which in turn issues a token accepted by the Resource Server. The web application provides a step-by-step walkthrough of this exchange.
+
+### Grant Flow Summary
+
+```text
+User (Browser)
+  |
+  | 1. PKCE Authorization Code flow
+  v
+IDP Server  (idp.xaa.darkedges.com)
+  |
+  | 2. ID Token issued, containing subject identity
+  v
+App Web  (app.xaa.darkedges.com)
+  |
+  | 3. Token Exchange (RFC 8693) using ID Token as subject_token
+  v
+Resource AS  (auth.xaa.darkedges.com)
+  |
+  | 4. JWT Bearer Grant (RFC 7523) using ID-JAG assertion
+  v
+Resource Server  (api.xaa.darkedges.com)
+  |
+  | 5. Protected API response
+  v
+App Web (displayed to user)
+```
+
+## Services
+
+| Service           | Description                                                                         | Default Port |
+| ----------------- | ----------------------------------------------------------------------------------- | ------------ |
+| `idp-server`      | Identity Provider. Issues ID Tokens via PKCE. Built on Spring Authorization Server. | 9000         |
+| `resource-as`     | Resource Authorization Server. Accepts ID-JAG token exchange, issues access tokens. | 9001         |
+| `resource-server` | Protected API. Validates tokens from Resource AS, exposes `/api/v1/*` endpoints.    | 9002         |
+| `app-web`         | Next.js web application. Drives the four-step demo UI.                              | 9003         |
+| `nginx`           | Reverse proxy. Routes by hostname across all services on port 80.                   | 8081         |
+
+## Requirements
+
+- Docker Desktop 4.x with BuildKit enabled
+- PowerShell or bash
+- For local development without Docker: Java 21, Maven 3.9, Node.js 22
+
+## Running Locally with Docker Compose
+
+```powershell
+docker compose up
+```
+
+All services start with pre-configured credentials. The application is available at `http://localhost:8081` (nginx) or directly at `http://localhost:9003` (app-web).
+
+Add the following entries to your hosts file if accessing via hostname:
+
+```text
+127.0.0.1  idp.xaa.darkedges.com
+127.0.0.1  auth.xaa.darkedges.com
+127.0.0.1  api.xaa.darkedges.com
+127.0.0.1  app.xaa.darkedges.com
+127.0.0.1  app.xaa.darkedges.com
+```
+
+## Building Images
+
+Images are tagged with a repository prefix and version tag controlled by environment variables.
+
+```powershell
+$env:DOCKER_REPO = 'darkedges'
+$env:IMAGE_TAG   = 'v1.0.0'
+docker compose build
+```
+
+This produces:
+
+- `darkedges/xaa-nginx:v1.0.0`
+- `darkedges/xaa-idp-server:v1.0.0`
+- `darkedges/xaa-resource-as:v1.0.0`
+- `darkedges/xaa-resource-server:v1.0.0`
+- `darkedges/xaa-app-web:v1.0.0`
+
+Maven builds use a BuildKit cache mount for `~/.m2` and npm builds cache `~/.npm`, so subsequent builds are significantly faster.
+
+## Pushing Images
+
+```powershell
+docker compose push
+```
+
+## Kubernetes Deployment (Helm)
+
+A Helm chart is provided under `helm/xaa-id-jag/`.
+
+```powershell
+helm upgrade --install xaa-id-jag ./helm/xaa-id-jag `
+  --namespace xaa-id-jag `
+  --create-namespace `
+  --set image.tag=v1.0.0
+```
+
+### Private Registry
+
+If the images are stored in a private registry, supply pull credentials.
+
+Using an existing Kubernetes secret:
+
+```powershell
+helm upgrade --install xaa-id-jag ./helm/xaa-id-jag `
+  --set "imagePullSecrets[0]=my-registry-secret"
+```
+
+Letting Helm create the secret from a base64-encoded dockerconfigjson:
+
+```powershell
+helm upgrade --install xaa-id-jag ./helm/xaa-id-jag `
+  --set registrySecret.create=true `
+  --set registrySecret.name=xaa-registry `
+  --set registrySecret.dockerconfigjson=<base64-encoded-config>
+```
+
+## Project Structure
+
+```text
+.
+├── app-web/            Next.js demo application (TypeScript, App Router)
+├── idp-server/         Spring Authorization Server - Identity Provider
+├── resource-as/        Spring Authorization Server - Resource Authorization Server
+├── resource-server/    Spring Boot - Protected Resource API
+├── nginx/              Nginx reverse proxy configuration
+├── helm/               Helm chart for Kubernetes deployment
+├── docker-compose.yml  Local orchestration
+└── pom.xml             Maven multi-module parent
+```
+
+## Default Credentials
+
+| Principal       | Value                            |
+| --------------- | -------------------------------- |
+| Demo user       | `alice` / `password`             |
+| IDP client      | `xaa-client` / `secret`          |
+| Resource client | `xaa-resource-client` / `secret` |
+
+These are development defaults. Override via environment variables before deploying to any shared environment.
+
+## Key Standards Implemented
+
+- [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) - OAuth 2.0 Token Exchange
+- [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523) - JWT Profile for OAuth 2.0 Authorization Grants
+- [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636) - PKCE for OAuth 2.0
+- [draft-ietf-oauth-identity-assertion-authz-grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/) - ID-JAG

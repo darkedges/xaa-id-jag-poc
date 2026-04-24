@@ -1,0 +1,33 @@
+server:
+  port: 9000
+  forward-headers-strategy: framework
+
+# Exclude Spring AS auto-configuration — all AS beans are declared manually in
+# AuthorizationServerConfig and KeyConfig so we have complete control over the setup.
+spring:
+  mvc:
+    # Pass exception details through to the /error dispatcher so IdpErrorController
+    # can display the full stack trace in the browser during development.
+    dispatch-exception-to-error: true
+  thymeleaf:
+    # Show full exception message and trace in error.html (dev mode)
+    servlet:
+      produce-partial-output-while-processing: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.oauth2.server.servlet.OAuth2AuthorizationServerAutoConfiguration
+      - org.springframework.boot.autoconfigure.security.oauth2.server.servlet.OAuth2AuthorizationServerJwtAutoConfiguration
+
+# IDP-specific properties consumed by IdpProperties and AuthorizationServerConfig
+idp:
+  issuer: https://idp.xaa.darkedges.com
+  # Maps the 'audience' value in a token-exchange request (= Resource AS issuer)
+  # to the client_id that the requesting application has registered at that Resource AS.
+  # This mapping is embedded as the 'client_id' claim in the issued ID-JAG.
+  audience-to-client-id:
+    "[https://auth.xaa.darkedges.com]": "xaa-resource-client"
+
+logging:
+  level:
+    org.springframework.security: DEBUG
+    com.darkedges: DEBUG

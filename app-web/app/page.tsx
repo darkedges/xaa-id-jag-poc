@@ -1,0 +1,1144 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useState, useEffect, useCallback } from "react";
+
+// ── Types ──────────────────────────────────────────────────────────────────────
+
+type StepId = 1 | 2 | 3 | 4;
+type StepStatus = "idle" | "loading" | "success" | "error";
+type ServiceState = "up" | "down" | "checking";
+type StepTab = "request" | "response" | "token" | "code";
+
+type RequestEntry = {
+  title?: string;
+  method: "GET" | "POST";
+  url: string;
+  copyText?: string;
+  body?: Record<string, string>;
+};
+
+type StepResult = {
+  step: string;
+  ok: boolean;
+  status: number;
+  data: Record<string, unknown>;
+};
+
+type StepPanels = {
+  request: RequestEntry[];
+  response: string;
+  token: string;
+};
+
+type Tokens = {
+  idToken: string;
+  idJag: string;
+  accessToken: string;
+};
+
+type ServiceStatuses = {
+  idp: ServiceState;
+  resourceAs: ServiceState;
+  resourceServer: ServiceState;
+};
+
+type Step4Endpoint = "/api/todos" | "/api/todos/completed" | "/api/todos/incomplete" | "/api/todos/stats";
+
+const STEP4_ENDPOINT_OPTIONS: Array<{ value: Step4Endpoint; label: string }> = [
+  { value: "/api/todos", label: "GET /api/todos" },
+  { value: "/api/todos/completed", label: "GET /api/todos/completed" },
+  { value: "/api/todos/incomplete", label: "GET /api/todos/incomplete" },
+  { value: "/api/todos/stats", label: "GET /api/todos/stats" },
+];
+
+// ── Step metadata ──────────────────────────────────────────────────────────────
+
+const STEPS: Array<{
+  id: StepId;
+  title: string;
+  badge: string;
+  badgeColor: string;
+  from: string;
+  fromIcon: string;
+  to: string;
+  toIcon: string;
+  description: string;
+  why: string;
+  requires: StepId | null;
+}> = [
+  {
+    id: 1,
+    title: "User Authentication (SSO)",
+    badge: "ID Token",
+    badgeColor: "#7c3aed",
+    from: "User",
+    fromIcon: "👤",
+    to: "IDP",
+    toIcon: "🔑",
+    description: "The user proves their identity to their Identity Provider via SSO.",
+    why: "Before any delegation can happen, the system needs to verify who the user is. The Identity Provider issues a signed ID Token that cryptographically proves the user's identity — like a digital passport. This token contains the user's identity claims (subject, email, etc.) and is signed so it can't be forged.",
+    requires: null,
+  },
+  {
+    id: 2,
+    title: "Token Exchange",
+    badge: "ID-JAG",
+    badgeColor: "#0284c7",
+    from: "Agent",
+    fromIcon: "🤖",
+    to: "IDP",
+    toIcon: "🔑",
+    description: "AgentO exchanges the user's ID Token for an Identity Assertion Authorization Grant.",
+    why: "The agent can't use the user's ID Token directly — it's scoped to the IDP. Instead, the IDP issues an Identity Assertion JWT Authorization Grant (ID-JAG, IETF draft). This token says: 'This agent is authorised to act for this user, on this specific resource'. The ID-JAG is signed by the IDP and targets the Resource AS.",
+    requires: 1,
+  },
+  {
+    id: 3,
+    title: "Access Token Request",
+    badge: "Access Token",
+    badgeColor: "#059669",
+    from: "Agent",
+    fromIcon: "🤖",
+    to: "Auth Server",
+    toIcon: "🔐",
+    description: "AgentO presents the ID-JAG to the Resource's Authorization Server.",
+    why: "The Resource AS validates the ID-JAG (checking the IDP's signature, audience, expiry, and that the requesting client matches). Once verified, it issues a standard OAuth 2.0 Bearer access token scoped to the resource server. The Resource AS acts as a trust bridge between IDP-world and resource-world.",
+    requires: 2,
+  },
+  {
+    id: 4,
+    title: "Access Protected Resource",
+    badge: "API Response",
+    badgeColor: "#d97706",
+    from: "Agent",
+    fromIcon: "🤖",
+    to: "Resource",
+    toIcon: "📦",
+    description: "AgentO calls the Resource API with the access token.",
+    why: "The Resource Server validates the Bearer token against the Resource AS's JWKS (standard RFC 7519 JWT validation). No single point of trust — each service independently verifies the token chain. The API returns the user's data, completing the cross-app access flow without the user ever sharing credentials with the agent.",
+    requires: 3,
+  },
+];
+
+// ── PKCE helpers ───────────────────────────────────────────────────────────────
+
+function generateCodeVerifier(): string {
+  const array = new Uint8Array(32);
+  crypto.getRandomValues(array);
+  return btoa(String.fromCharCode(...array))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=/g, "");
+}
+
+async function generateCodeChallenge(verifier: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(verifier);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=/g, "");
+}
+
+// ── API helper ──────────────────────────────────────────────────────────────────
+
+async function postJson(url: string, body?: Record<string, string>): Promise<StepResult> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : "{}",
+  });
+  return res.json() as Promise<StepResult>;
+}
+
+// ── Main component ──────────────────────────────────────────────────────────────
+
+type PublicConfig = { idpUrl: string; clientId: string; appUrl: string };
+
+function buildInitialStepPanels(): Record<StepId, StepPanels> {
+  return {
+    1: { request: [], response: "No response yet.", token: "No ID token issued yet." },
+    2: { request: [], response: "No response yet.", token: "No ID-JAG issued yet." },
+    3: { request: [], response: "No response yet.", token: "No access token issued yet." },
+    4: { request: [], response: "No response yet.", token: "No bearer token used yet." },
+  };
+}
+
+function serializePanel(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  return JSON.stringify(value, null, 2);
+}
+
+function quoteCurl(value: string): string {
+  return `"${value.replace(/(["\\$`])/g, "\\$1")}"`;
+}
+
+function buildCurlGet(url: string, params?: Record<string, string>): string {
+  const requestUrl = params ? `${url}?${new URLSearchParams(params).toString()}` : url;
+  return `curl ${quoteCurl(requestUrl)}`;
+}
+
+function buildCurlPostJson(url: string, body: Record<string, string>): string {
+  return [
+    `curl -X POST ${quoteCurl(url)}`,
+    `-H ${quoteCurl("Content-Type: application/json")}`,
+    `--data-raw ${quoteCurl(JSON.stringify(body))}`,
+  ].join(" \\\n+  ");
+}
+
+function base64UrlDecode(value: string): string {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  return atob(padded);
+}
+
+function decodeJwtClaims(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length < 2) {
+    return null;
+  }
+
+  try {
+    const json = base64UrlDecode(parts[1]);
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+const TIMESTAMP_CLAIM_KEYS = new Set(["iat", "exp", "nbf", "auth_time", "updated_at"]);
+
+function renderClaimValue(claimKey: string, value: unknown): ReactNode {
+  if (Array.isArray(value)) {
+    return (
+      <span className="claim-array">
+        {value.map((item, i) => (
+          <span key={i} className="claim-pill">{String(item)}</span>
+        ))}
+      </span>
+    );
+  }
+  if (value !== null && typeof value === "object") {
+    return (
+      <dl className="claim-nested">
+        {Object.entries(value as Record<string, unknown>).map(([k, v]) => (
+          <div key={k} className="claim-nested-row">
+            <dt>{k}</dt>
+            <dd>{renderClaimValue(k, v)}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  if (typeof value === "number" && TIMESTAMP_CLAIM_KEYS.has(claimKey) && value > 1_000_000_000) {
+    return (
+      <span className="claim-timestamp">
+        <span className="claim-timestamp-date">{new Date(value * 1000).toLocaleString()}</span>
+        <span className="claim-timestamp-unix"> ({value})</span>
+      </span>
+    );
+  }
+  if (typeof value === "boolean") {
+    return <span className={value ? "claim-bool-true" : "claim-bool-false"}>{String(value)}</span>;
+  }
+  if (value === null) {
+    return <span className="claim-null-val">null</span>;
+  }
+  return <>{String(value)}</>;
+}
+
+function renderJsonHighlighted(text: string): ReactNode {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return <pre className="result-pre">{text}</pre>;
+  }
+  const pretty = JSON.stringify(parsed, null, 2);
+  const tokenRegex = /"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let idx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRegex.exec(pretty)) !== null) {
+    if (m.index > lastIndex) {
+      parts.push(pretty.slice(lastIndex, m.index));
+    }
+    const t = m[0];
+    let cls: string;
+    if (t.startsWith('"')) {
+      cls = pretty[m.index + t.length] === ":" ? "json-key" : "json-string";
+    } else if (t === "true" || t === "false") {
+      cls = "json-bool";
+    } else if (t === "null") {
+      cls = "json-null";
+    } else {
+      cls = "json-number";
+    }
+    parts.push(<span key={idx++} className={cls}>{t}</span>);
+    lastIndex = m.index + t.length;
+  }
+  if (lastIndex < pretty.length) {
+    parts.push(pretty.slice(lastIndex));
+  }
+  return <pre className="result-pre">{parts}</pre>;
+}
+
+function claimString(value: unknown): string {
+  return typeof value === "string" ? value : "—";
+}
+
+export default function HomePage() {
+  const [email, setEmail] = useState("");
+  const [sessionStarted, setSessionStarted] = useState(false);
+  const [tokens, setTokens] = useState<Tokens>({ idToken: "", idJag: "", accessToken: "" });
+  const [stepStatus, setStepStatus] = useState<Record<StepId, StepStatus>>({
+    1: "idle", 2: "idle", 3: "idle", 4: "idle",
+  });
+  const [stepResults, setStepResults] = useState<Record<StepId, StepResult | null>>({
+    1: null, 2: null, 3: null, 4: null,
+  });
+  const [stepPanels, setStepPanels] = useState<Record<StepId, StepPanels>>(buildInitialStepPanels);
+  const [activeTabs, setActiveTabs] = useState<Record<StepId, StepTab>>({
+    1: "token", 2: "token", 3: "token", 4: "response",
+  });
+  const [copiedRequestStep, setCopiedRequestStep] = useState<StepId | null>(null);
+  const [copiedTab, setCopiedTab] = useState<{ id: StepId; tab: "response" | "token" } | null>(null);
+  const [expanded, setExpanded] = useState<Record<StepId, boolean>>({
+    1: false, 2: false, 3: false, 4: false,
+  });
+  const [services, setServices] = useState<ServiceStatuses>({
+    idp: "checking", resourceAs: "checking", resourceServer: "checking",
+  });
+  const [step4Endpoint, setStep4Endpoint] = useState<Step4Endpoint>("/api/todos");
+  const [publicConfig, setPublicConfig] = useState<PublicConfig>({
+    idpUrl: "https://idp.xaa.darkedges.com",
+    clientId: "xaa-client",
+    appUrl: "https://app.xaa.darkedges.com",
+  });
+
+  const checkServices = useCallback(async () => {
+    setServices({ idp: "checking", resourceAs: "checking", resourceServer: "checking" });
+    try {
+      const res = await fetch("/api/services/status", { cache: "no-store" });
+      const data = (await res.json()) as ServiceStatuses;
+      setServices(data);
+    } catch {
+      setServices({ idp: "down", resourceAs: "down", resourceServer: "down" });
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkServices();
+    // Fetch public config from the server to avoid NEXT_PUBLIC build-time substitution issues
+    fetch("/api/config/public")
+      .then((r) => r.json())
+      .then((cfg: PublicConfig) => setPublicConfig(cfg))
+      .catch(() => { /* keep defaults */ });
+  }, [checkServices]);
+
+  function setStatus(id: StepId, s: StepStatus) {
+    setStepStatus((prev) => ({ ...prev, [id]: s }));
+  }
+  function setResult(id: StepId, r: StepResult) {
+    setStepResults((prev) => ({ ...prev, [id]: r }));
+  }
+  function setPanels(id: StepId, patch: Partial<StepPanels>) {
+    setStepPanels((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  }
+  function setActiveTab(id: StepId, tab: StepTab) {
+    setActiveTabs((prev) => ({ ...prev, [id]: tab }));
+  }
+  async function copyRequestCommand(id: StepId) {
+    const text = stepPanels[id].request
+      .map((request) => request.copyText)
+      .filter((value): value is string => Boolean(value))
+      .join("\n\n");
+    if (!navigator.clipboard || !text) {
+      return;
+    }
+
+    await navigator.clipboard.writeText(text);
+    setCopiedRequestStep(id);
+    window.setTimeout(() => setCopiedRequestStep((current) => (current === id ? null : current)), 1500);
+  }
+
+  async function copyTabContent(id: StepId, tab: "response" | "token") {
+    const text = tab === "response" ? stepPanels[id].response : stepPanels[id].token;
+    if (!navigator.clipboard || !text) return;
+    await navigator.clipboard.writeText(text);
+    setCopiedTab({ id, tab });
+    window.setTimeout(
+      () => setCopiedTab((c) => (c?.id === id && c?.tab === tab ? null : c)),
+      1500,
+    );
+  }
+
+  function renderStepPanel(id: StepId, tab: StepTab): ReactNode {
+    if (tab === "code") {
+      const tokenPanel = stepPanels[id].token;
+      return (
+        <>
+          <div className="panel-toolbar">
+            <button
+              type="button"
+              className="copy-btn"
+              disabled={!tokenPanel || tokenPanel.startsWith("No ")}
+              onClick={() => void copyTabContent(id, "token")}
+            >
+              {copiedTab?.id === id && copiedTab.tab === "token" ? "Copied!" : "Copy"}
+            </button>
+          </div>
+          <pre className="result-pre">{tokenPanel}</pre>
+        </>
+      );
+    }
+
+    if (tab === "request") {
+      const requests = stepPanels[id].request;
+      return (
+        <>
+          <div className="panel-toolbar">
+            <button
+              type="button"
+              className="copy-btn"
+              disabled={requests.length === 0}
+              onClick={() => void copyRequestCommand(id)}
+            >
+              {copiedRequestStep === id ? "Copied" : "Copy command"}
+            </button>
+          </div>
+          {requests.length === 0 ? (
+            <pre className="result-pre">Step not executed yet.</pre>
+          ) : (
+            <div className="request-list">
+              {requests.map((request, index) => (
+                <div className="request-card" key={`${request.method}-${request.url}-${index}`}>
+                  {request.title ? <div className="request-title">{request.title}</div> : null}
+                  <div className="request-line">
+                    <span className={`request-method request-method-${request.method.toLowerCase()}`}>{request.method}</span>
+                    <code className="request-url">{request.url}</code>
+                  </div>
+                  {request.body ? (
+                    <pre className="result-pre request-body">{serializePanel(request.body)}</pre>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    if (tab === "token") {
+      const tokenPanel = stepPanels[id].token;
+      const claims = decodeJwtClaims(tokenPanel);
+      const isCopiedToken = copiedTab?.id === id && copiedTab.tab === "token";
+      if (claims) {
+        if (id === 1 || id === 2 || id === 3) {
+          const expiresUnix = typeof claims.exp === "number" ? claims.exp : null;
+          const expiresAt = expiresUnix ? new Date(expiresUnix * 1000).toLocaleString() : "—";
+          const tokenType = id === 1
+            ? "urn:ietf:params:oauth:token-type:id_token"
+            : id === 2
+              ? "urn:ietf:params:oauth:token-type:id-jag"
+              : "urn:ietf:params:oauth:token-type:access_token";
+          return (
+            <>
+              <div className="step1-token-meta-row">
+                <span className="step1-token-type-pill">Token Type: {tokenType}</span>
+              </div>
+              <div className="step1-payload-header">
+                <span>PAYLOAD</span>
+                <button
+                  type="button"
+                  className="copy-btn step1-copy-btn"
+                  onClick={() => void copyTabContent(id, "token")}
+                >
+                  {isCopiedToken ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              {renderJsonHighlighted(JSON.stringify(claims, null, 2))}
+              <div className="step1-claim-cards">
+                <div className="step1-claim-card">
+                  <div className="step1-claim-label">Issuer</div>
+                  <div className="step1-claim-value">{claimString(claims.iss)}</div>
+                </div>
+                <div className="step1-claim-card">
+                  <div className="step1-claim-label">Subject</div>
+                  <div className="step1-claim-value">{claimString(claims.sub)}</div>
+                </div>
+                <div className="step1-claim-card">
+                  <div className="step1-claim-label">Expires</div>
+                  <div className="step1-claim-value">{expiresAt}</div>
+                </div>
+                <div className="step1-claim-card">
+                  <div className="step1-claim-label">Scope</div>
+                  <div className="step1-claim-value">{claimString(claims.scope)}</div>
+                </div>
+              </div>
+            </>
+          );
+        }
+
+        return (
+          <>
+            <div className="panel-toolbar">
+              <button
+                type="button"
+                className="copy-btn"
+                onClick={() => void copyTabContent(id, "token")}
+              >
+                {isCopiedToken ? "Copied!" : "Copy token"}
+              </button>
+            </div>
+            <div className="claims-panel">
+              <table className="claims-table">
+                <thead>
+                  <tr>
+                    <th>Claim</th>
+                    <th>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(claims).map(([key, value]) => (
+                    <tr key={key}>
+                      <td className="claims-key">{key}</td>
+                      <td>{renderClaimValue(key, value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        );
+      }
+      return (
+        <>
+          <div className="panel-toolbar">
+            <button
+              type="button"
+              className="copy-btn"
+              disabled={!tokenPanel || tokenPanel.startsWith("No ")}
+              onClick={() => void copyTabContent(id, "token")}
+            >
+              {isCopiedToken ? "Copied!" : "Copy token"}
+            </button>
+          </div>
+          <pre className="result-pre">{tokenPanel}</pre>
+        </>
+      );
+    }
+
+    const isCopiedResponse = copiedTab?.id === id && copiedTab.tab === "response";
+
+    if (id === 4) {
+      const status = stepResults[id]?.status;
+      const statusLabel = typeof status === "number" ? `${status} OK` : "Response";
+      return (
+        <>
+          <div className="step4-status-row">
+            <span className="step4-status-pill">{statusLabel}</span>
+          </div>
+          <div className="step1-payload-header">
+            <span>BODY</span>
+            <button
+              type="button"
+              className="copy-btn step1-copy-btn"
+              disabled={!stepPanels[id].response || stepPanels[id].response.startsWith("No ") || stepPanels[id].response.startsWith("Waiting")}
+              onClick={() => void copyTabContent(id, "response")}
+            >
+              {isCopiedResponse ? "Copied!" : "Copy"}
+            </button>
+          </div>
+          {renderJsonHighlighted(stepPanels[id].response)}
+          <div className="step4-footer">
+            <span>Your access token is still valid. Try a different endpoint.</span>
+            <button
+              type="button"
+              className="step4-try-btn"
+              onClick={() => void executeStep(4)}
+            >
+              Try another request
+            </button>
+          </div>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <div className="panel-toolbar">
+          <button
+            type="button"
+            className="copy-btn"
+            disabled={!stepPanels[id].response || stepPanels[id].response.startsWith("No ") || stepPanels[id].response.startsWith("Waiting")}
+            onClick={() => void copyTabContent(id, "response")}
+          >
+            {isCopiedResponse ? "Copied!" : "Copy"}
+          </button>
+        </div>
+        {renderJsonHighlighted(stepPanels[id].response)}
+      </>
+    );
+  }
+
+  async function executeStep(id: StepId) {
+    setStatus(id, "loading");
+
+    if (id === 1) {
+      // ── PKCE popup flow ──────────────────────────────────────────────────
+      const idpUrl = publicConfig.idpUrl;
+      const clientId = publicConfig.clientId;
+      const redirectUri = `${window.location.origin}/auth/callback`;
+
+      let verifier: string;
+      let challenge: string;
+      let state: string;
+      try {
+        verifier = generateCodeVerifier();
+        challenge = await generateCodeChallenge(verifier);
+        state = generateCodeVerifier().slice(0, 22); // reuse generator for random state
+      } catch (e) {
+        setResult(1, { step: "id-token", ok: false, status: 0, data: { error: `PKCE setup failed: ${String(e)}` } });
+        setStatus(1, "error");
+        return;
+      }
+
+      sessionStorage.setItem("pkce_verifier", verifier);
+      sessionStorage.setItem("pkce_state", state);
+
+      const authorizeParams = {
+        client_id: clientId,
+        response_type: "code",
+        scope: "openid profile email",
+        login_hint: email.trim().toLowerCase(),
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        redirect_uri: redirectUri,
+        state,
+      };
+
+      setPanels(1, {
+        request: [
+          {
+            title: "Authorize request",
+            method: "GET",
+            url: `${idpUrl}/oauth2/authorize?${new URLSearchParams(authorizeParams).toString()}`,
+            copyText: buildCurlGet(`${idpUrl}/oauth2/authorize`, authorizeParams),
+          },
+        ],
+        response: "Waiting for popup callback from the IDP...",
+        token: "No ID token issued yet.",
+      });
+
+      const authUrl =
+        idpUrl +
+        "/oauth2/authorize?" +
+        new URLSearchParams(authorizeParams).toString();
+
+      const popup = window.open(authUrl, "xaa-login", "width=480,height=680,popup=1,scrollbars=yes");
+
+      if (!popup) {
+        setPanels(1, {
+          response: serializePanel({ error: "Popup was blocked. Please allow popups for this site and try again." }),
+        });
+        setActiveTab(1, "token");
+        setResult(1, {
+          step: "id-token",
+          ok: false,
+          status: 0,
+          data: { error: "Popup was blocked. Please allow popups for this site and try again." },
+        });
+        setStatus(1, "error");
+        return;
+      }
+
+      let handled = false;
+
+      // Detect popup closed without completing
+      const closedCheck = setInterval(() => {
+        if (popup.closed && !handled) {
+          clearInterval(closedCheck);
+          window.removeEventListener("message", handleMessage);
+          setStatus(1, "idle"); // reset so the user can try again
+        }
+      }, 500);
+
+      async function handleMessage(event: MessageEvent) {
+        if (event.origin !== window.location.origin) return;
+        const msg = event.data as { type?: string; ok?: boolean; code?: string; state?: string; error?: string };
+        if (msg?.type !== "auth_callback") return;
+
+        handled = true;
+        clearInterval(closedCheck);
+        window.removeEventListener("message", handleMessage);
+
+        if (!msg.ok || !msg.code) {
+          setPanels(1, {
+            response: serializePanel({ error: `IDP error: ${msg.error ?? "no code"}` }),
+          });
+          setActiveTab(1, "token");
+          setResult(1, { step: "id-token", ok: false, status: 0, data: { error: `IDP error: ${msg.error ?? "no code"}` } });
+          setStatus(1, "error");
+          return;
+        }
+
+        // Verify state to prevent CSRF
+        const savedState = sessionStorage.getItem("pkce_state");
+        if (msg.state !== savedState) {
+          setPanels(1, {
+            response: serializePanel({ error: "State mismatch — possible CSRF, aborting." }),
+          });
+          setActiveTab(1, "token");
+          setResult(1, { step: "id-token", ok: false, status: 0, data: { error: "State mismatch — possible CSRF, aborting." } });
+          setStatus(1, "error");
+          return;
+        }
+
+        const savedVerifier = sessionStorage.getItem("pkce_verifier") ?? "";
+        setPanels(1, {
+          request: [
+            {
+              title: "Authorize request",
+              method: "GET",
+              url: `${idpUrl}/oauth2/authorize?${new URLSearchParams(authorizeParams).toString()}`,
+              copyText: buildCurlGet(`${idpUrl}/oauth2/authorize`, authorizeParams),
+            },
+            {
+              title: "Code exchange",
+              method: "POST",
+              url: `${window.location.origin}/api/auth/exchange`,
+              copyText: buildCurlPostJson(`${window.location.origin}/api/auth/exchange`, {
+                code: msg.code,
+                codeVerifier: savedVerifier,
+                redirectUri,
+              }),
+              body: {
+                code: msg.code,
+                codeVerifier: savedVerifier,
+                redirectUri,
+              },
+            },
+          ],
+        });
+        try {
+          const res = await fetch("/api/auth/exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: msg.code, codeVerifier: savedVerifier, redirectUri }),
+          });
+          const result = (await res.json()) as StepResult;
+          if (result.ok && typeof result.data.id_token === "string") {
+            setTokens((t) => ({ ...t, idToken: result.data.id_token as string }));
+          }
+          setPanels(1, {
+            response: serializePanel(result.data),
+            token: result.ok && typeof result.data.id_token === "string"
+              ? result.data.id_token
+              : "No ID token issued.",
+          });
+          setActiveTab(1, "token");
+          setResult(1, result);
+          setStatus(1, result.ok ? "success" : "error");
+        } catch (e) {
+          setPanels(1, { response: serializePanel({ error: String(e) }) });
+          setActiveTab(1, "token");
+          setResult(1, { step: "id-token", ok: false, status: 0, data: { error: String(e) } });
+          setStatus(1, "error");
+        }
+      }
+
+      window.addEventListener("message", handleMessage);
+      return; // state is updated asynchronously by the message handler
+    }
+
+    try {
+      let res: StepResult;
+      if (id === 2) {
+        setPanels(2, {
+          request: [
+            {
+              method: "POST",
+              url: `${window.location.origin}/api/demo/token-exchange`,
+              copyText: buildCurlPostJson(`${window.location.origin}/api/demo/token-exchange`, { idToken: tokens.idToken }),
+              body: { idToken: tokens.idToken },
+            },
+          ],
+          response: "Waiting for token exchange response...",
+          token: "No ID-JAG issued yet.",
+        });
+        setActiveTab(2, "token");
+        res = await postJson("/api/demo/token-exchange", { idToken: tokens.idToken });
+        if (res.ok && typeof res.data.access_token === "string") {
+          setTokens((t) => ({ ...t, idJag: res.data.access_token as string }));
+        }
+        setPanels(2, {
+          response: serializePanel(res.data),
+          token: res.ok && typeof res.data.access_token === "string"
+            ? res.data.access_token
+            : "No ID-JAG issued.",
+        });
+        setActiveTab(2, "token");
+      } else if (id === 3) {
+        setPanels(3, {
+          request: [
+            {
+              method: "POST",
+              url: `${window.location.origin}/api/demo/jwt-bearer`,
+              copyText: buildCurlPostJson(`${window.location.origin}/api/demo/jwt-bearer`, { idJag: tokens.idJag }),
+              body: { idJag: tokens.idJag },
+            },
+          ],
+          response: "Waiting for access token response...",
+          token: "No access token issued yet.",
+        });
+        res = await postJson("/api/demo/jwt-bearer", { idJag: tokens.idJag });
+        if (res.ok && typeof res.data.access_token === "string") {
+          setTokens((t) => ({ ...t, accessToken: res.data.access_token as string }));
+        }
+        setPanels(3, {
+          response: serializePanel(res.data),
+          token: res.ok && typeof res.data.access_token === "string"
+            ? res.data.access_token
+            : "No access token issued.",
+        });
+        setActiveTab(3, "token");
+      } else {
+        setPanels(4, {
+          request: [
+            {
+              method: "POST",
+              url: `${window.location.origin}/api/demo/resource-data`,
+              copyText: buildCurlPostJson(`${window.location.origin}/api/demo/resource-data`, {
+                accessToken: tokens.accessToken,
+                endpoint: step4Endpoint,
+              }),
+              body: { accessToken: tokens.accessToken, endpoint: step4Endpoint },
+            },
+          ],
+          response: "Waiting for protected resource response...",
+          token: tokens.accessToken,
+        });
+        setActiveTab(4, "response");
+        res = await postJson("/api/demo/resource-data", {
+          accessToken: tokens.accessToken,
+          endpoint: step4Endpoint,
+        });
+        setPanels(4, {
+          response: serializePanel(res.data),
+          token: tokens.accessToken,
+        });
+        setActiveTab(4, "response");
+      }
+      setResult(id, res);
+      setStatus(id, res.ok ? "success" : "error");
+    } catch (e) {
+      setPanels(id, { response: serializePanel({ error: String(e) }) });
+      setActiveTab(id, id === 4 ? "response" : "token");
+      setResult(id, { step: String(id), ok: false, status: 0, data: { error: String(e) } });
+      setStatus(id, "error");
+    }
+  }
+
+  function startOver() {
+    setEmail("");
+    setSessionStarted(false);
+    setTokens({ idToken: "", idJag: "", accessToken: "" });
+    setStepStatus({ 1: "idle", 2: "idle", 3: "idle", 4: "idle" });
+    setStepResults({ 1: null, 2: null, 3: null, 4: null });
+    setStepPanels(buildInitialStepPanels());
+    setActiveTabs({ 1: "token", 2: "token", 3: "token", 4: "response" });
+    setStep4Endpoint("/api/todos");
+  }
+
+  function isStepReady(id: StepId): boolean {
+    if (!sessionStarted) return false;
+    const step = STEPS.find((s) => s.id === id)!;
+    if (step.requires === null) return true;
+    return stepStatus[step.requires] === "success";
+  }
+
+  return (
+    <div className="page">
+      {/* ── Navigation bar ── */}
+      <nav className="nav-bar">
+        <span className="nav-home">← Home</span>
+        <span className="nav-a11y" title="Accessibility">♿</span>
+      </nav>
+
+      <div className="content">
+        {/* ── Page header ── */}
+        <header className="page-header">
+          <h1 className="page-title">Run a Cross App Access flow</h1>
+          <p className="page-subtitle">
+            Navigate through the pre-configured demo to watch real XAA tokens being issued
+            and exchanged live.
+          </p>
+
+          <div className="service-bar">
+            <span className="service-bar-label">Services</span>
+            <ServiceDot label="IDP" status={services.idp} />
+            <ServiceDot label="Auth Server" status={services.resourceAs} />
+            <ServiceDot label="Resource" status={services.resourceServer} />
+            <button className="refresh-btn" onClick={() => void checkServices()}>
+              ↻ Refresh
+            </button>
+          </div>
+        </header>
+
+        {/* ── Flow card ── */}
+        <section className="flow-card">
+          <div className="flow-card-header">
+            <h2 className="flow-card-title">XAA Flow</h2>
+            <button className="start-over-btn" onClick={startOver}>↺ Start over</button>
+          </div>
+
+          {/* Scenario banner */}
+          <div className="scenario-banner">
+            <span className="scenario-label">THE SCENARIO</span>
+            <p>
+              You are the <strong>User</strong>. You have authorised <strong>AgentO</strong>,
+              a pre-configured AI agent, to read your todos from <strong>TodoO</strong>,
+              a protected API. Work through the 4 steps below to watch AgentO acquire
+              the tokens it needs to access your data, all without you having to log in again.
+            </p>
+          </div>
+
+          {/* ── Step 0: Start session ── */}
+          <div className={`step-card step-0-card${sessionStarted ? " step-done" : ""}`}>
+            <div className="step-left">
+              <div className="step-circle step-circle-0">✦</div>
+              <div className="step-connector" />
+            </div>
+            <div className="step-body step-0-body">
+              <div className="step-title-row">
+                <span className="step-title">Start your session</span>
+              </div>
+              {sessionStarted ? (
+                <p className="session-started-text">
+                  ✓ Session started as <strong>{email}</strong>
+                </p>
+              ) : (
+                <>
+                  <p className="step-desc">
+                    Enter any email to represent yourself as the User in this demo. The flow
+                    will run using a pre-configured demo identity. No real credentials needed.
+                  </p>
+                  <div className="email-row">
+                    <input
+                      className="email-input"
+                      type="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && email.trim()) setSessionStarted(true);
+                      }}
+                    />
+                    <button
+                      className="start-session-btn"
+                      disabled={!email.trim()}
+                      onClick={() => setSessionStarted(true)}
+                    >
+                      Start
+                    </button>
+                  </div>
+                  <p className="email-note">
+                    ○ This email is used as a login hint and prepopulates the IDP sign-in form.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* ── Steps 1–4 ── */}
+          {STEPS.map((step) => {
+            const status = stepStatus[step.id];
+            const result = stepResults[step.id];
+            const ready = isStepReady(step.id);
+            const isExpanded = expanded[step.id];
+            const isLast = step.id === 4;
+            const hasInlineRequestTab = step.id === 1 || step.id === 2 || step.id === 3 || step.id === 4;
+
+            return (
+              <div
+                key={step.id}
+                className={`step-card step-flow-card${status === "success" ? " step-done" : status === "error" ? " step-errored" : ""}`}
+              >
+                <div className="step-left">
+                  <div
+                    className={`step-circle step-circle-num${status === "success" ? " circle-done" : status === "error" ? " circle-err" : ""}`}
+                  >
+                    {status === "success" ? "✓" : step.id}
+                  </div>
+                  {!isLast && <div className="step-connector" />}
+                </div>
+
+                <div className="step-body step-flow-body">
+                  <div className="step-title-row">
+                    <span className="step-title">{step.title}</span>
+                    <span
+                      className="token-badge"
+                      style={{ backgroundColor: step.badgeColor }}
+                    >
+                      {step.badge}
+                    </span>
+                  </div>
+
+                  <div className="flow-arrow-row">
+                    <span className="flow-party">
+                      {step.fromIcon} {step.from}
+                    </span>
+                    <span className="flow-sep">→</span>
+                    <span className="flow-party">
+                      {step.toIcon} {step.to}
+                    </span>
+                  </div>
+
+                  <p className="step-desc">{step.description}</p>
+
+                  <button
+                    className="why-toggle"
+                    onClick={() =>
+                      setExpanded((prev) => ({ ...prev, [step.id]: !prev[step.id] }))
+                    }
+                  >
+                    {isExpanded ? "▾" : "▸"} Why this step?
+                  </button>
+                  {isExpanded && <p className="why-text">{step.why}</p>}
+
+                  {step.id === 4 && (
+                    <div className="step4-endpoint-group">
+                      <label className="step4-endpoint-label" htmlFor="step4-endpoint">Endpoint</label>
+                      <select
+                        id="step4-endpoint"
+                        className="step4-endpoint-select"
+                        value={step4Endpoint}
+                        onChange={(e) => setStep4Endpoint(e.target.value as Step4Endpoint)}
+                      >
+                        {STEP4_ENDPOINT_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {/* Request panel — always shown for non-step-1 steps */}
+                  {!hasInlineRequestTab && stepPanels[step.id].request.length > 0 && (
+                    <div className="step-request-panel">
+                      {renderStepPanel(step.id, "request")}
+                    </div>
+                  )}
+
+                  {result && (
+                    <div className={`step-result${result.ok ? " result-ok" : " result-err"}`}>
+                      <div className="result-header">
+                        {result.ok ? "✓" : "✗"} HTTP {result.status}
+                      </div>
+                      <div className="result-tabs" role="tablist" aria-label={`Step ${step.id} result views`}>
+                        {(step.id === 2 || step.id === 3 || step.id === 4
+                          ? (["request", "response", "token", "code"] as const)
+                          : hasInlineRequestTab
+                            ? (["request", "response", "token"] as const)
+                            : (["response", "token"] as const)).map((tab) => (
+                          <button
+                            key={tab}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTabs[step.id] === tab}
+                            className={`result-tab${activeTabs[step.id] === tab ? " result-tab-active" : ""}`}
+                            onClick={() => setActiveTab(step.id, tab)}
+                          >
+                            {tab === "request"
+                              ? "Request"
+                              : tab === "response"
+                                ? "Response"
+                                : tab === "token"
+                                  ? "Token"
+                                  : "Code"}
+                          </button>
+                        ))}
+                      </div>
+                      {renderStepPanel(step.id, activeTabs[step.id])}
+                    </div>
+                  )}
+
+                  <div className="execute-row">
+                    <button
+                      className={`execute-btn${status === "loading" ? " btn-loading" : ""}${status === "success" ? " btn-done" : ""}${status === "error" ? " btn-err" : ""}`}
+                      disabled={!ready || status === "loading"}
+                      onClick={() => void executeStep(step.id)}
+                    >
+                      {status === "loading"
+                        ? "⏳ Executing…"
+                        : status === "success"
+                        ? "✓ Executed"
+                        : "⚡ Execute Step"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        {/* ── Understanding the Flow ── */}
+        <section className="understanding">
+          <h2 className="understanding-title">Understanding the Flow</h2>
+          <div className="understanding-grid">
+            <div>
+              <h3 className="understanding-h3">Key Concepts</h3>
+              <dl className="concept-list">
+                <dt>ID Token</dt>
+                <dd>Proves who the user is (identity)</dd>
+                <dt>ID-JAG</dt>
+                <dd>Proves the agent is authorized to act for the user</dd>
+                <dt>Access Token</dt>
+                <dd>Grants specific permissions (scopes) to resources</dd>
+              </dl>
+            </div>
+            <div>
+              <h3 className="understanding-h3">Why This Matters</h3>
+              <p className="understanding-body">
+                This flow ensures agents can only access what users explicitly allow, with
+                each service verifying trust independently. No single point of compromise
+                can grant unauthorized access.
+              </p>
+            </div>
+            <div>
+              <h3 className="understanding-h3">Demo Assumptions</h3>
+              <dl className="concept-list">
+                <dt>You</dt>
+                <dd>The User — your demo email is your identity</dd>
+                <dt>AgentO</dt>
+                <dd>Pre-configured AI agent acting as the requesting app</dd>
+                <dt>IdentO</dt>
+                <dd>Built-in demo Identity Provider (IDP)</dd>
+                <dt>TodoO</dt>
+                <dd>Pre-configured API acting as the resource server</dd>
+              </dl>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// ── ServiceDot ──────────────────────────────────────────────────────────────────
+
+function ServiceDot({ label, status }: { label: string; status: ServiceState }) {
+  const color =
+    status === "up" ? "#22c55e" : status === "down" ? "#ef4444" : "#f59e0b";
+  return (
+    <span className="service-dot-item">
+      <span className="dot" style={{ backgroundColor: color }} />
+      <span>{label}</span>
+    </span>
+  );
+}

@@ -1,0 +1,3 @@
+# Helm dependency charts (fetched via helm dependency update)
+charts/
+Chart.lock
