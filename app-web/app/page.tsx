@@ -1012,7 +1012,7 @@ export default function HomePage() {
                   </button>
                   {isExpanded && <p className="why-text">{step.why}</p>}
 
-                  {step.id === 4 && (
+                  {step.id === 4 && ready && (
                     <div className="step4-endpoint-group">
                       <label className="step4-endpoint-label" htmlFor="step4-endpoint">Endpoint</label>
                       <select
