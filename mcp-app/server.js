@@ -9,7 +9,7 @@ const RESOURCE_AS_URL = process.env.RESOURCE_AS_URL ?? "http://auth.xaa.darkedge
 const RESOURCE_CLIENT_ID = process.env.RESOURCE_CLIENT_ID ?? "xaa-resource-client";
 const RESOURCE_CLIENT_SECRET = process.env.RESOURCE_CLIENT_SECRET ?? "secret";
 const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
-const CORS_ALLOW_ORIGINS = (process.env.CORS_ALLOW_ORIGINS ?? "https://app.xaa.darkedges.com,http://localhost:3000")
+const CORS_ALLOW_ORIGINS = (process.env.CORS_ALLOW_ORIGINS ?? "https://app.xaa.darkedges.com,https://app.resource.xaa.dev,https://xaa.dev,https://www.xaa.dev,http://localhost:3000,http://localhost:3001")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
@@ -28,6 +28,87 @@ function listResources() {
         { uri: "todo0://todos/incomplete", name: "Incomplete todos", mimeType: "application/json" },
         { uri: "todo0://todos/stats", name: "Todo stats", mimeType: "application/json" },
     ];
+}
+
+function listTools() {
+    return [
+        {
+            name: "todo.read",
+            description: "Read todos from a TodoO MCP resource URI",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    uri: {
+                        type: "string",
+                        description: "MCP resource URI to read",
+                        enum: Object.keys(MCP_RESOURCE_MAP),
+                        default: "todo0://todos",
+                    },
+                },
+                required: ["uri"],
+                additionalProperties: false,
+            },
+        },
+        {
+            name: "todo.list_uris",
+            description: "List available TodoO MCP resource URIs",
+            inputSchema: {
+                type: "object",
+                properties: {},
+                additionalProperties: false,
+            },
+        },
+    ];
+}
+
+function listPrompts() {
+    return [
+        {
+            name: "todo.summarize",
+            description: "Prompt template to summarize todos after reading a URI",
+            arguments: [
+                {
+                    name: "uri",
+                    description: "Todo resource URI (for example todo0://todos)",
+                    required: false,
+                },
+            ],
+        },
+    ];
+}
+
+function resolveResourcePathFromUri(uri) {
+    return typeof uri === "string" ? (MCP_RESOURCE_MAP[uri] ?? null) : null;
+}
+
+function buildPromptResult(name, args) {
+    if (name !== "todo.summarize") {
+        return null;
+    }
+
+    const uri = typeof args?.uri === "string" && resolveResourcePathFromUri(args.uri)
+        ? args.uri
+        : "todo0://todos";
+
+    return {
+        description: "Summarize todos for the requested URI",
+        messages: [
+            {
+                role: "user",
+                content: {
+                    type: "text",
+                    text: [
+                        "Read todos using tool `todo.read` with:",
+                        `- uri: ${uri}`,
+                        "Then provide:",
+                        "- total count",
+                        "- completed vs incomplete summary",
+                        "- top 3 actionable next items",
+                    ].join("\n"),
+                },
+            },
+        ],
+    };
 }
 
 async function parseJsonSafe(response) {
@@ -243,6 +324,32 @@ function resolveCorsOrigin(origin) {
     return CORS_ALLOW_ORIGINS.includes(origin) ? origin : null;
 }
 
+function getRpcId(body) {
+    if (body && Object.prototype.hasOwnProperty.call(body, "id")) {
+        return body.id;
+    }
+    return null;
+}
+
+function sendRpcResult(res, id, result) {
+    res.status(200).json({
+        jsonrpc: "2.0",
+        id,
+        result,
+    });
+}
+
+function sendRpcError(res, id, code, message, data) {
+    const error = data === undefined
+        ? { code, message }
+        : { code, message, data };
+    res.status(200).json({
+        jsonrpc: "2.0",
+        id,
+        error,
+    });
+}
+
 async function main() {
     const transports = new Map();
 
@@ -315,6 +422,8 @@ async function main() {
                 endpoint: "/mcp",
                 protocol: "mcp-streamable-http",
                 resources: listResources(),
+                tools: listTools(),
+                prompts: listPrompts(),
             });
             return;
         }
@@ -337,6 +446,159 @@ async function main() {
 
     app.post("/mcp", async (req, res) => {
         try {
+            const sessionId = getSessionId(req);
+            const rpcId = getRpcId(req.body);
+            const method = req.body?.method;
+
+            // Protocol-level handlers available to both sessionless and session-based clients.
+            if (method === "resources/list") {
+                sendRpcResult(res, rpcId, { resources: listResources() });
+                return;
+            }
+
+            if (method === "tools/list") {
+                sendRpcResult(res, rpcId, { tools: listTools() });
+                return;
+            }
+
+            if (method === "prompts/list") {
+                sendRpcResult(res, rpcId, { prompts: listPrompts() });
+                return;
+            }
+
+            if (method === "prompts/get") {
+                const name = req.body?.params?.name;
+                const args = req.body?.params?.arguments;
+                if (typeof name !== "string") {
+                    sendRpcError(res, rpcId, -32602, "Invalid params", {
+                        message: "prompts/get requires params.name",
+                    });
+                    return;
+                }
+
+                const prompt = buildPromptResult(name, args);
+                if (!prompt) {
+                    sendRpcError(res, rpcId, -32602, "Invalid params", {
+                        message: `Unknown prompt: ${name}`,
+                    });
+                    return;
+                }
+
+                sendRpcResult(res, rpcId, prompt);
+                return;
+            }
+
+            if (method === "tools/call") {
+                const name = req.body?.params?.name;
+                const args = req.body?.params?.arguments;
+
+                if (name === "todo.list_uris") {
+                    sendRpcResult(res, rpcId, {
+                        content: [
+                            {
+                                type: "text",
+                                text: JSON.stringify({ uris: Object.keys(MCP_RESOURCE_MAP) }, null, 2),
+                            },
+                        ],
+                        structuredContent: { uris: Object.keys(MCP_RESOURCE_MAP) },
+                    });
+                    return;
+                }
+
+                if (name !== "todo.read") {
+                    sendRpcError(res, rpcId, -32602, "Invalid params", {
+                        message: `Unknown tool: ${String(name)}`,
+                    });
+                    return;
+                }
+
+                const uri = args?.uri;
+                const path = resolveResourcePathFromUri(uri);
+                if (!path) {
+                    sendRpcError(res, rpcId, -32602, "Invalid params", {
+                        message: "tools/call todo.read requires arguments.uri with a known todo0:// URI",
+                    });
+                    return;
+                }
+
+                const bearerToken = bearerFromRequest(req);
+                if (!bearerToken) {
+                    sendRpcError(res, rpcId, -32000, "Missing bearer token", {
+                        message: "Send Authorization: Bearer <access-token-or-id-jag>",
+                    });
+                    return;
+                }
+
+                const result = await fetchResourceWithAuth(path, bearerToken);
+                if (!result.ok) {
+                    sendRpcError(res, rpcId, -32000, "Tool call failed", {
+                        status: result.response.status,
+                        authMode: result.authMode,
+                        response: result.body,
+                    });
+                    return;
+                }
+
+                sendRpcResult(res, rpcId, {
+                    content: [
+                        {
+                            type: "text",
+                            text: JSON.stringify(result.body, null, 2),
+                        },
+                    ],
+                    structuredContent: result.body,
+                });
+                return;
+            }
+
+            // Compatibility: some clients send notifications/initialized without
+            // echoing mcp-session-id. Accept as a no-op instead of failing hard.
+            if (!sessionId && method === "notifications/initialized") {
+                res.status(202).end();
+                return;
+            }
+
+            // Compatibility: allow one-shot resource calls from clients that skip
+            // initialize/session handling.
+            if (!sessionId && method === "resources/read") {
+                const uri = req.body?.params?.uri;
+                if (typeof uri !== "string" || !MCP_RESOURCE_MAP[uri]) {
+                    sendRpcError(res, rpcId, -32602, "Invalid params", {
+                        message: "Unknown or missing resource URI",
+                    });
+                    return;
+                }
+
+                const bearerToken = bearerFromRequest(req);
+                if (!bearerToken) {
+                    sendRpcError(res, rpcId, -32000, "Missing bearer token", {
+                        message: "Send Authorization: Bearer <access-token-or-id-jag>",
+                    });
+                    return;
+                }
+
+                const result = await fetchResourceWithAuth(MCP_RESOURCE_MAP[uri], bearerToken);
+                if (!result.ok) {
+                    sendRpcError(res, rpcId, -32000, "Resource fetch failed", {
+                        status: result.response.status,
+                        authMode: result.authMode,
+                        response: result.body,
+                    });
+                    return;
+                }
+
+                sendRpcResult(res, rpcId, {
+                    contents: [
+                        {
+                            uri,
+                            mimeType: "application/json",
+                            text: JSON.stringify(result.body, null, 2),
+                        },
+                    ],
+                });
+                return;
+            }
+
             const session = await getOrCreateTransport(req, res, req.body);
             if (!session) {
                 return;

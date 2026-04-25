@@ -2,7 +2,6 @@ package com.darkedges.xaa.resourceserver.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -16,14 +15,19 @@ import java.util.List;
 /**
  * Resource Server security configuration.
  * <p>
- * JWT tokens are validated against the Resource AS's JWKS, discovered automatically
- * from the {@code spring.security.oauth2.resourceserver.jwt.issuer-uri} via RFC 8414
- * metadata discovery.
+ * JWT tokens are validated based on their 'iss' claim against issuers in the trusted registry.
+ * Per XAA spec, any token whose issuer is in the registry is accepted.
  */
 @EnableWebSecurity
 @EnableMethodSecurity
 @Configuration
 public class SecurityConfig {
+
+    private final TrustedIssuersRegistry trustedIssuersRegistry;
+
+    public SecurityConfig(TrustedIssuersRegistry trustedIssuersRegistry) {
+        this.trustedIssuersRegistry = trustedIssuersRegistry;
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -33,7 +37,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )
-                .oauth2ResourceServer(rs -> rs.jwt(Customizer.withDefaults()))
+                .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.decoder(trustedIssuersRegistry)))
                 .csrf(csrf -> csrf.disable());
         return http.build();
     }

@@ -50,6 +50,9 @@ type PersistedSessionState = {
   tokens?: Tokens;
   stepStatus?: Record<StepId, StepStatus>;
   stepResults?: Record<StepId, StepResult | null>;
+  stepPanels?: Record<StepId, StepPanels>;
+  step4Mode?: Step4Mode;
+  step4Endpoint?: Step4Endpoint;
 };
 
 const SESSION_STORAGE_KEY = "xaa_demo_session_state";
@@ -321,21 +324,25 @@ async function readViaMcpDirect(mcpBaseUrl: string, accessToken: string, endpoin
     };
   }
 
+  // Validate that the embedded resource body is JSON, but keep the full
+  // JSON-RPC envelope so Step 4 matches what curl returns.
   try {
-    return {
-      step: "resource-data",
-      ok: true,
-      status: readResponse.status,
-      data: JSON.parse(bodyText) as Record<string, unknown>,
-    };
+    JSON.parse(bodyText);
   } catch {
     return {
       step: "resource-data",
       ok: true,
       status: readResponse.status,
-      data: { raw: bodyText },
+      data: { raw: readText },
     };
   }
+
+  return {
+    step: "resource-data",
+    ok: true,
+    status: readResponse.status,
+    data: rpc as Record<string, unknown>,
+  };
 }
 
 // ── Main component ──────────────────────────────────────────────────────────────
@@ -490,6 +497,30 @@ function claimString(value: unknown): string {
   return typeof value === "string" ? value : "-";
 }
 
+function buildPanelsFromPersistedState(
+  tokens: Tokens,
+  stepResults: Record<StepId, StepResult | null>,
+): Record<StepId, StepPanels> {
+  const panels = buildInitialStepPanels();
+
+  const stepIds: StepId[] = [1, 2, 3, 4];
+  for (const id of stepIds) {
+    const result = stepResults[id];
+    if (result) {
+      panels[id].response = serializePanel(result.data);
+    }
+  }
+
+  if (tokens.idToken) panels[1].token = tokens.idToken;
+  if (tokens.idJag) panels[2].token = tokens.idJag;
+  if (tokens.accessToken) {
+    panels[3].token = tokens.accessToken;
+    panels[4].token = tokens.accessToken;
+  }
+
+  return panels;
+}
+
 export default function HomePage() {
   const [email, setEmail] = useState("");
   const [sessionStarted, setSessionStarted] = useState(false);
@@ -547,11 +578,36 @@ export default function HomePage() {
       const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw) as PersistedSessionState;
+      const savedTokens: Tokens = saved.tokens ?? { idToken: "", idJag: "", accessToken: "" };
+      const savedStepResults: Record<StepId, StepResult | null> = saved.stepResults ?? {
+        1: null,
+        2: null,
+        3: null,
+        4: null,
+      };
+
       if (saved.email) setEmail(saved.email);
       if (saved.sessionStarted) setSessionStarted(saved.sessionStarted);
-      if (saved.tokens) setTokens(saved.tokens);
+      setTokens(savedTokens);
       if (saved.stepStatus) setStepStatus(saved.stepStatus);
-      if (saved.stepResults) setStepResults(saved.stepResults);
+      setStepResults(savedStepResults);
+      if (saved.step4Mode === "rest" || saved.step4Mode === "mcp") {
+        setStep4Mode(saved.step4Mode);
+      }
+      if (
+        typeof saved.step4Endpoint === "string" &&
+        (
+          saved.step4Endpoint.startsWith("todo0://") ||
+          saved.step4Endpoint.startsWith("/api/todos")
+        )
+      ) {
+        setStep4Endpoint(saved.step4Endpoint as Step4Endpoint);
+      }
+      if (saved.stepPanels) {
+        setStepPanels(saved.stepPanels);
+      } else {
+        setStepPanels(buildPanelsFromPersistedState(savedTokens, savedStepResults));
+      }
     } catch {
       // Ignore malformed localStorage values and start fresh
     }
@@ -562,12 +618,21 @@ export default function HomePage() {
   // Debounced via useEffect dependency array — only fires after React commit.
   useEffect(() => {
     try {
-      const body: PersistedSessionState = { email, sessionStarted, tokens, stepStatus, stepResults };
+      const body: PersistedSessionState = {
+        email,
+        sessionStarted,
+        tokens,
+        stepStatus,
+        stepResults,
+        stepPanels,
+        step4Mode,
+        step4Endpoint,
+      };
       window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(body));
     } catch {
       // Ignore storage quota/availability errors
     }
-  }, [email, sessionStarted, tokens, stepStatus, stepResults]);
+  }, [email, sessionStarted, tokens, stepStatus, stepResults, stepPanels, step4Mode, step4Endpoint]);
 
   useEffect(() => {
     void checkServices();
@@ -799,7 +864,9 @@ export default function HomePage() {
               {isCopiedResponse ? "Copied!" : "Copy"}
             </button>
           </div>
-          {renderJsonHighlighted(stepPanels[id].response)}
+          <div className="step4-response-wrap">
+            {renderJsonHighlighted(stepPanels[id].response)}
+          </div>
           <div className="step4-footer">
             <span>Your access token is still valid. Try a different endpoint.</span>
             <button

@@ -796,6 +796,13 @@ body {
   background: #dcfce7;
 }
 
+.step4-response-wrap .result-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow-x: hidden;
+}
+
 .step4-footer {
   display: flex;
   align-items: center;

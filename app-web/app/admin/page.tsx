@@ -14,8 +14,7 @@ export default function AdminTrustPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    const [newIssuer, setNewIssuer] = useState("");
-    const [newJwksUri, setNewJwksUri] = useState("");
+    const [newTrustUrl, setNewTrustUrl] = useState("");
     const [saving, setSaving] = useState(false);
     const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -55,15 +54,14 @@ export default function AdminTrustPage() {
             const res = await fetch(`${baseUrl}/admin/trust`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ issuer: newIssuer.trim(), jwksUri: newJwksUri.trim() }),
+                body: JSON.stringify({ trustUrl: newTrustUrl.trim() }),
             });
             const data = await res.json();
             if (!res.ok) {
                 setSaveMsg({ ok: false, text: data.error ?? `HTTP ${res.status}` });
             } else {
-                setSaveMsg({ ok: true, text: `Added: ${newIssuer}` });
-                setNewIssuer("");
-                setNewJwksUri("");
+                setSaveMsg({ ok: true, text: `Added: ${data.issuer ?? newTrustUrl}` });
+                setNewTrustUrl("");
                 await load();
             }
         } catch (e) {
@@ -105,35 +103,27 @@ export default function AdminTrustPage() {
             <div className="content">
                 <h1 className="page-title">Trust Registry</h1>
                 <p className="page-subtitle">
-                    Manage the IDPs whose ID-JAG tokens the Resource Authorization Server accepts.
+                    Manage the Authorization Servers whose tokens the Resource Server accepts.
                     Changes take effect immediately without restarting.
                 </p>
 
                 {/* Add form */}
                 <div style={card}>
-                    <h2 style={sectionTitle}>Add Trusted IDP</h2>
+                    <h2 style={sectionTitle}>Add Trusted Authorization Server</h2>
                     <form onSubmit={handleAdd} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                         <div style={fieldRow}>
-                            <label style={label}>Issuer URI</label>
+                            <label style={label}>Trust URL</label>
                             <input
                                 type="url"
                                 required
                                 placeholder="https://auth.resource.xaa.dev"
-                                value={newIssuer}
-                                onChange={e => setNewIssuer(e.target.value)}
+                                value={newTrustUrl}
+                                onChange={e => setNewTrustUrl(e.target.value)}
                                 style={input}
                             />
-                        </div>
-                        <div style={fieldRow}>
-                            <label style={label}>JWKS URI</label>
-                            <input
-                                type="url"
-                                required
-                                placeholder="https://auth.resource.xaa.dev/oauth2/jwks"
-                                value={newJwksUri}
-                                onChange={e => setNewJwksUri(e.target.value)}
-                                style={input}
-                            />
+                            <span style={{ color: "#64748b", fontSize: "0.8125rem" }}>
+                                The server will discover issuer and jwks_uri via /.well-known/openid-configuration.
+                            </span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                             <button
@@ -155,7 +145,7 @@ export default function AdminTrustPage() {
                 {/* Trust list */}
                 <div style={card}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-                        <h2 style={{ ...sectionTitle, margin: 0 }}>Trusted IDPs</h2>
+                        <h2 style={{ ...sectionTitle, margin: 0 }}>Trusted Authorization Servers</h2>
                         <button onClick={load} style={btnSecondary}>Refresh</button>
                     </div>
 
@@ -163,7 +153,7 @@ export default function AdminTrustPage() {
                     {error && <p style={{ color: "#dc2626" }}>Error: {error}</p>}
 
                     {!loading && !error && entries.length === 0 && (
-                        <p style={{ color: "#64748b" }}>No trusted IDPs configured.</p>
+                        <p style={{ color: "#64748b" }}>No trusted Authorization Servers configured.</p>
                     )}
 
                     {!loading && entries.length > 0 && (
