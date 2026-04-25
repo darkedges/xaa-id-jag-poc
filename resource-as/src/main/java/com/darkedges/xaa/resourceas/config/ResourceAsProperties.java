@@ -8,13 +8,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "resource-as")
 public class ResourceAsProperties {
 
-    /** This server's issuer URI — embedded in the 'iss' of every issued access token. */
+    /** This server's issuer URI - embedded in the 'iss' of every issued access token. */
     private String issuer;
 
-    /** Issuer URI of the trusted IDP — validated against the 'iss' claim of incoming ID-JAGs. */
+    /** Issuer URI of the trusted IDP - validated against the 'iss' claim of incoming ID-JAGs. */
     private String trustedIdpIssuer;
 
-    /** JWKS URI of the trusted IDP — used to verify ID-JAG signatures. */
+    /** JWKS URI of the trusted IDP - used to verify ID-JAG signatures. */
     private String trustedIdpJwksUri;
 
     public String getIssuer() {

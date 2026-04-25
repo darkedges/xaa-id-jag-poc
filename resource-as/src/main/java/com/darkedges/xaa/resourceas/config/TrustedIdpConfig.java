@@ -37,7 +37,7 @@ public class TrustedIdpConfig {
     @Bean
     public JwtDecoder idpJwtDecoder(ResourceAsProperties props) {
         try {
-            // Accept ONLY oauth-id-jag+jwt — this is the ID-JAG token type per the IETF draft.
+            // Accept ONLY oauth-id-jag+jwt - this is the ID-JAG token type per the IETF draft.
             DefaultJOSEObjectTypeVerifier<SecurityContext> typeVerifier =
                     new DefaultJOSEObjectTypeVerifier<>(new JOSEObjectType("oauth-id-jag+jwt"));
 
@@ -52,7 +52,7 @@ public class TrustedIdpConfig {
             DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
             processor.setJWSTypeVerifier(typeVerifier);
             processor.setJWSKeySelector(keySelector);
-            // Disable Nimbus built-in claims verification — Spring Security handles exp/nbf/iat,
+            // Disable Nimbus built-in claims verification - Spring Security handles exp/nbf/iat,
             // and the provider validates iss/aud/client_id/jti manually.
             processor.setJWTClaimsSetVerifier((claims, ctx) -> { });
 

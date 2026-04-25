@@ -126,6 +126,67 @@ body {
   border-color: #cbd5e1;
 }
 
+.resource-app-bar {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.resource-app-label {
+  font-size: 0.875rem;
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.resource-app-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+.resource-app-mode-name {
+  font-size: 0.875rem;
+  color: #0f766e;
+  font-weight: 500;
+}
+
+.resource-mode-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.resource-mode-btn {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  min-width: 56px;
+}
+
+.resource-mode-btn + .resource-mode-btn {
+  border-left: 1px solid #e2e8f0;
+}
+
+.resource-mode-btn-active {
+  background: #2563eb;
+  color: #fff;
+}
+
 /* ── Flow card wrapper ─────────────────────────────────────────────────────── */
 
 .flow-card {
@@ -916,6 +977,20 @@ body {
 
   .service-bar {
     gap: 10px;
+  }
+
+  .resource-app-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .resource-mode-toggle {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .resource-mode-btn {
+    flex: 1;
   }
 
   .token-badge {

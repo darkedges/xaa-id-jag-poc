@@ -7,9 +7,9 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          # Public issuer — validates the 'iss' claim in incoming Bearer tokens.
+          # Public issuer - validates the 'iss' claim in incoming Bearer tokens.
           issuer-uri: https://auth.xaa.darkedges.com
-          # Internal JWKS URI — fetches signing keys from the Docker network
+          # Internal JWKS URI - fetches signing keys from the Docker network
           # without routing through Cloudflare.
           jwk-set-uri: http://auth.xaa.darkedges.com:9001/oauth2/jwks
 

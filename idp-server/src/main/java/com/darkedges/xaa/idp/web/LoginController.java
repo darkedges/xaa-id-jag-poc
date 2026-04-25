@@ -26,10 +26,10 @@ import java.util.Map;
 /**
  * Two-step IdenX login controller (demo mode).
  * <p>
- * Step 1 — {@code GET /login}: email entry form.<br>
- * Step 2 — {@code POST /login/initiate}: store email in session, redirect to OTP page.<br>
- * Step 3 — {@code GET /login/otp}: OTP form (shows the entered email).<br>
- * Step 4 — {@code POST /login/otp}: accept any 6-digit code, authenticate the user,
+ * Step 1 - {@code GET /login}: email entry form.<br>
+ * Step 2 - {@code POST /login/initiate}: store email in session, redirect to OTP page.<br>
+ * Step 3 - {@code GET /login/otp}: OTP form (shows the entered email).<br>
+ * Step 4 - {@code POST /login/otp}: accept any 6-digit code, authenticate the user,
  * save the SecurityContext to the HTTP session, then redirect to the original
  * OAuth2 authorization request (from {@link HttpSessionRequestCache}).
  */
@@ -105,7 +105,7 @@ public class LoginController {
             return "redirect:/login/otp";
         }
 
-        // Authenticate the user — demo mode allows any email with any valid OTP
+        // Authenticate the user - demo mode allows any email with any valid OTP
         Authentication auth = new UsernamePasswordAuthenticationToken(
                 email, null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
 
@@ -125,7 +125,7 @@ public class LoginController {
             return "redirect:" + savedRequest.getRedirectUrl();
         }
 
-        // Fallback — should not normally be reached in the PKCE popup flow
+        // Fallback - should not normally be reached in the PKCE popup flow
         return "redirect:/";
     }
 

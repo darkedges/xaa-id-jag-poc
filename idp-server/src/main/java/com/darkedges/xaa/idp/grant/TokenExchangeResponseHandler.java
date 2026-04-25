@@ -25,7 +25,7 @@ import java.util.Map;
  * {@code urn:ietf:params:oauth:token-type:id-jag}.
  * <p>
  * The standard Spring AS success handler always writes {@code "token_type": "Bearer"},
- * which is incorrect for ID-JAG — RFC 8693 §2.2.1 requires {@code "token_type": "N_A"}.
+ * which is incorrect for ID-JAG - RFC 8693 §2.2.1 requires {@code "token_type": "N_A"}.
  * This handler intercepts those responses and writes the correct shape.
  */
 public class TokenExchangeResponseHandler implements AuthenticationSuccessHandler {
@@ -48,13 +48,13 @@ public class TokenExchangeResponseHandler implements AuthenticationSuccessHandle
 
         Map<String, Object> additionalParams = tokenAuth.getAdditionalParameters();
         if (!ID_JAG_TOKEN_TYPE.equals(additionalParams.get("issued_token_type"))) {
-            // Not an ID-JAG response — write a standard OAuth2 token response so that
+            // Not an ID-JAG response - write a standard OAuth2 token response so that
             // authorization_code exchanges (PKCE) return id_token, access_token etc.
             writeStandardTokenResponse(response, tokenAuth);
             return;
         }
 
-        // RFC 8693 §2.2 response shape — written manually to avoid Jackson dependency
+        // RFC 8693 §2.2 response shape - written manually to avoid Jackson dependency
         OAuth2AccessToken token = tokenAuth.getAccessToken();
         long expiresIn = 300;
         if (token.getExpiresAt() != null) {

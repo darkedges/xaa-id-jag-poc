@@ -12,6 +12,7 @@ services:
       - resource-as
       - resource-server
       - app-web
+      - mcp-app
     networks:
       - xaa-net
 
@@ -70,6 +71,7 @@ services:
       IDP_URL: http://idp.xaa.darkedges.com:9000
       RESOURCE_AS_URL: http://auth.xaa.darkedges.com:9001
       RESOURCE_SERVER_URL: http://api.xaa.darkedges.com:9002
+      MCP_URL: http://mcp-app:3004
       RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
       RESOURCE_SERVER_ISSUER: https://api.xaa.darkedges.com
       IDP_CLIENT_ID: xaa-client
@@ -90,6 +92,27 @@ services:
       xaa-net:
         aliases:
           - app.xaa.darkedges.com
+
+  mcp-app:
+    image: ${DOCKER_REPO:-darkedges}/xaa-mcp-app:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: mcp-app/Dockerfile
+    container_name: xaa-mcp-app
+    ports:
+      - "9004:3004"
+    environment:
+      RESOURCE_SERVER_URL: http://api.xaa.darkedges.com:9002
+      RESOURCE_AS_URL: http://auth.xaa.darkedges.com:9001
+      RESOURCE_CLIENT_ID: xaa-resource-client
+      RESOURCE_CLIENT_SECRET: secret
+    depends_on:
+      - resource-as
+      - resource-server
+    networks:
+      xaa-net:
+        aliases:
+          - mcp.xaa.darkedges.com
 
 networks:
   xaa-net:

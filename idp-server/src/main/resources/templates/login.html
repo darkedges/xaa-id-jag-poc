@@ -1,60 +1,56 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
+
 <head>
-  <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>IdenX — Identity Provider</title>
-  <link rel="stylesheet" th:href="@{/idp.css}"/>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IdenX - Identity Provider</title>
+    <link rel="stylesheet" th:href="@{/idp.css}" />
 </head>
+
 <body>
 
-  <!-- Decorative background icons -->
-  <div class="bg-icon bg-icon-1">🔒</div>
-  <div class="bg-icon bg-icon-2">🛡</div>
-  <div class="bg-icon bg-icon-3">🔑</div>
-  <div class="bg-icon bg-icon-4">🔒</div>
+    <!-- Decorative background icons -->
+    <div class="bg-icon bg-icon-1">🔒</div>
+    <div class="bg-icon bg-icon-2">🛡</div>
+    <div class="bg-icon bg-icon-3">🔑</div>
+    <div class="bg-icon bg-icon-4">🔒</div>
 
-  <div class="card">
+    <div class="card">
 
-    <!-- Logo -->
-    <div class="logo-box">
-      <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.25C17.25 22.15 21 17.25 21 12V7L12 2z"/>
-        <line x1="12" y1="10" x2="12" y2="14"/>
-        <circle cx="12" cy="8" r="1" fill="white" stroke="none"/>
-      </svg>
+        <!-- Logo -->
+        <div class="logo-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.25C17.25 22.15 21 17.25 21 12V7L12 2z" />
+                <line x1="12" y1="10" x2="12" y2="14" />
+                <circle cx="12" cy="8" r="1" fill="white" stroke="none" />
+            </svg>
+        </div>
+
+        <div class="brand-name">IdenX</div>
+        <div class="brand-sub">Identity Provider</div>
+
+        <p class="sign-in-to">Sign in to</p>
+        <p class="app-name">Requesting App</p>
+
+        <!-- Email form -->
+        <form th:action="@{/login/initiate}" method="post">
+
+            <label class="field-label" for="email">Email</label>
+            <input class="field-input" type="email" id="email" name="email" placeholder="you@example.com"
+                th:value="${email}" autofocus required autocomplete="email" />
+
+            <div th:if="${param.error}" class="error-msg">
+                Invalid email - please try again.
+            </div>
+
+            <button type="submit" class="btn-primary">Continue</button>
+
+        </form>
+
     </div>
 
-    <div class="brand-name">IdenX</div>
-    <div class="brand-sub">Identity Provider</div>
-
-    <p class="sign-in-to">Sign in to</p>
-    <p class="app-name">Requesting App</p>
-
-    <!-- Email form -->
-    <form th:action="@{/login/initiate}" method="post">
-
-      <label class="field-label" for="email">Email</label>
-      <input
-        class="field-input"
-        type="email"
-        id="email"
-        name="email"
-        placeholder="you@example.com"
-        th:value="${email}"
-        autofocus
-        required
-        autocomplete="email"/>
-
-      <div th:if="${param.error}" class="error-msg">
-        Invalid email — please try again.
-      </div>
-
-      <button type="submit" class="btn-primary">Continue</button>
-
-    </form>
-
-  </div>
-
 </body>
+
 </html>

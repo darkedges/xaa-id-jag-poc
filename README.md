@@ -40,6 +40,7 @@ App Web (displayed to user)
 | `resource-as`     | Resource Authorization Server. Accepts ID-JAG token exchange, issues access tokens. | 9001         |
 | `resource-server` | Protected API. Validates tokens from Resource AS, exposes `/api/v1/*` endpoints.    | 9002         |
 | `app-web`         | Next.js web application. Drives the four-step demo UI.                              | 9003         |
+| `mcp-app`         | Dedicated MCP server exposing `https://mcp.xaa.darkedges.com/mcp`.                  | 9004         |
 | `nginx`           | Reverse proxy. Routes by hostname across all services on port 80.                   | 8081         |
 
 ## Requirements
@@ -146,6 +147,21 @@ helm upgrade --install xaa-id-jag ./helm/xaa-id-jag `
 | Resource client | `xaa-resource-client` / `secret` |
 
 These are development defaults. Override via environment variables before deploying to any shared environment.
+
+## MCP Resource URI (Step 4)
+
+Step 4 accepts MCP-style resource URIs in the endpoint selector.
+
+Examples:
+
+- `todo0://todos`
+- `todo0://todos/completed`
+- `todo0://todos/incomplete`
+- `todo0://todos/stats`
+
+In the demo API route (`/api/demo/resource-data`), these URIs are resolved to the resource server endpoints under `/api/v1/*`.
+
+The MCP endpoint is served by the separate `mcp-app` service at `https://mcp.xaa.darkedges.com/mcp`.
 
 ## Key Standards Implemented
 

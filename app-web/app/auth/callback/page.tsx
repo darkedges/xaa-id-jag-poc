@@ -41,7 +41,7 @@ export default function AuthCallbackPage() {
       setTimeout(() => window.close(), 400);
     } else {
       // Popup was opened without an opener (e.g., direct navigation)
-      setMessage("Authentication complete — you can close this window.");
+      setMessage("Authentication complete - you can close this window.");
     }
   }, []);
 

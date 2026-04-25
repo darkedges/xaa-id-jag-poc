@@ -2,6 +2,7 @@ export type DemoConfig = {
   idpUrl: string;
   resourceAsUrl: string;
   resourceServerUrl: string;
+  mcpUrl: string;
   // Public-facing HTTPS URLs used as token claim values (aud, resource).
   // Defaults to the internal URL if the env var is not set (useful for local dev).
   resourceAsIssuer: string;
@@ -29,6 +30,7 @@ export function getDemoConfig(): DemoConfig {
     idpUrl: required("IDP_URL", "http://idp.xaa.darkedges.com:9000"),
     resourceAsUrl,
     resourceServerUrl,
+    mcpUrl: required("MCP_URL", "https://mcp.xaa.darkedges.com"),
     resourceAsIssuer: process.env.RESOURCE_AS_ISSUER ?? resourceAsUrl,
     resourceServerIssuer: process.env.RESOURCE_SERVER_ISSUER ?? resourceServerUrl,
     idpClientId: required("IDP_CLIENT_ID", "xaa-client"),

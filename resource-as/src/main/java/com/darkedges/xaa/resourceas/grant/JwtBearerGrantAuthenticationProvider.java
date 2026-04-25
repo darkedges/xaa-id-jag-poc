@@ -54,7 +54,7 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
     private final JwtEncoder jwtEncoder;
     private final ResourceAsProperties props;
 
-    /** In-memory JTI store for replay detection (PoC only — not suitable for production). */
+    /** In-memory JTI store for replay detection (PoC only - not suitable for production). */
     private final Set<String> usedJtis = ConcurrentHashMap.newKeySet();
 
     public JwtBearerGrantAuthenticationProvider(
@@ -79,7 +79,7 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
         RegisteredClient registeredClient = clientAuth.getRegisteredClient();
         assert registeredClient != null;
 
-        // 2. Decode assertion — validates signature against IDP's JWKS and checks exp/nbf
+        // 2. Decode assertion - validates signature against IDP's JWKS and checks exp/nbf
         Jwt idJag;
         try {
             idJag = idpJwtDecoder.decode(grantAuth.getAssertion());

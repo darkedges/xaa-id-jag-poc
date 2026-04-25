@@ -2,7 +2,7 @@ server:
   port: 9000
   forward-headers-strategy: framework
 
-# Exclude Spring AS auto-configuration — all AS beans are declared manually in
+# Exclude Spring AS auto-configuration - all AS beans are declared manually in
 # AuthorizationServerConfig and KeyConfig so we have complete control over the setup.
 spring:
   mvc:

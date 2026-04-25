@@ -1,122 +1,132 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
+
 <head>
-  <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>IdenX — Verify Identity</title>
-  <link rel="stylesheet" th:href="@{/idp.css}"/>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IdenX - Verify Identity</title>
+    <link rel="stylesheet" th:href="@{/idp.css}" />
 </head>
+
 <body>
 
-  <!-- Decorative background icons -->
-  <div class="bg-icon bg-icon-1">🔒</div>
-  <div class="bg-icon bg-icon-2">🛡</div>
-  <div class="bg-icon bg-icon-3">🔑</div>
-  <div class="bg-icon bg-icon-4">🔒</div>
+    <!-- Decorative background icons -->
+    <div class="bg-icon bg-icon-1">🔒</div>
+    <div class="bg-icon bg-icon-2">🛡</div>
+    <div class="bg-icon bg-icon-3">🔑</div>
+    <div class="bg-icon bg-icon-4">🔒</div>
 
-  <div class="card">
+    <div class="card">
 
-    <!-- Logo (green for verification step) -->
-    <div class="logo-box logo-box-green">
-      <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="5" y="2" width="14" height="20" rx="3"/>
-        <line x1="12" y1="18" x2="12" y2="18" stroke-width="3"/>
-      </svg>
+        <!-- Logo (green for verification step) -->
+        <div class="logo-box logo-box-green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <rect x="5" y="2" width="14" height="20" rx="3" />
+                <line x1="12" y1="18" x2="12" y2="18" stroke-width="3" />
+            </svg>
+        </div>
+
+        <div class="brand-name">IdenX</div>
+        <div class="brand-sub">Identity Provider</div>
+
+        <p style="color:#f1f5f9;font-size:1.1rem;font-weight:700;margin-bottom:0.35rem;">Verify Your Identity</p>
+        <p style="color:#64748b;font-size:0.85rem;margin-bottom:1rem;">
+            Enter the verification code sent to your device
+        </p>
+
+        <p class="email-display" th:text="${email}">user@example.com</p>
+
+        <!-- OTP form -->
+        <form th:action="@{/login/otp}" method="post" id="otp-form">
+
+            <!-- Hidden combined field submitted to server -->
+            <input type="hidden" name="otp" id="otp-combined" />
+
+            <!-- 6 individual digit boxes -->
+            <div class="otp-row">
+                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]"
+                    autocomplete="off" />
+                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]"
+                    autocomplete="off" />
+                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]"
+                    autocomplete="off" />
+                <span class="otp-sep">-</span>
+                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]"
+                    autocomplete="off" />
+                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]"
+                    autocomplete="off" />
+                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]"
+                    autocomplete="off" />
+            </div>
+
+            <div th:if="${error}" class="error-msg">
+                Invalid code - please enter exactly 6 digits.
+            </div>
+
+            <button type="submit" class="btn-primary btn-green">Verify</button>
+
+        </form>
+
+        <!-- Demo mode banner -->
+        <div class="banner-demo">
+            <span class="banner-demo-icon">⚠</span>
+            <p class="banner-demo-text">
+                <strong>Demo Mode:</strong> No email sent! Enter any 6 digits
+                (e.g., <strong>123456</strong>)
+            </p>
+        </div>
+
+        <a class="link-subtle" th:href="@{/login/otp}">Didn't receive a code? Resend code</a>
+
     </div>
 
-    <div class="brand-name">IdenX</div>
-    <div class="brand-sub">Identity Provider</div>
+    <script>
+        (function () {
+            var digits = Array.from(document.querySelectorAll('.otp-digit'));
+            var form = document.getElementById('otp-form');
+            var combined = document.getElementById('otp-combined');
 
-    <p style="color:#f1f5f9;font-size:1.1rem;font-weight:700;margin-bottom:0.35rem;">Verify Your Identity</p>
-    <p style="color:#64748b;font-size:0.85rem;margin-bottom:1rem;">
-      Enter the verification code sent to your device
-    </p>
+            // Auto-focus first digit
+            if (digits[0]) digits[0].focus();
 
-    <p class="email-display" th:text="${email}">user@example.com</p>
+            digits.forEach(function (input, idx) {
+                // Only allow digit input
+                input.addEventListener('input', function () {
+                    var val = input.value.replace(/\D/g, '');
+                    input.value = val.slice(-1); // keep only last digit
+                    if (val && idx < digits.length - 1) {
+                        digits[idx + 1].focus();
+                    }
+                });
 
-    <!-- OTP form -->
-    <form th:action="@{/login/otp}" method="post" id="otp-form">
+                // Backspace moves focus back
+                input.addEventListener('keydown', function (e) {
+                    if (e.key === 'Backspace' && input.value === '' && idx > 0) {
+                        digits[idx - 1].focus();
+                    }
+                });
 
-      <!-- Hidden combined field submitted to server -->
-      <input type="hidden" name="otp" id="otp-combined"/>
-
-      <!-- 6 individual digit boxes -->
-      <div class="otp-row">
-        <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off"/>
-        <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off"/>
-        <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off"/>
-        <span class="otp-sep">-</span>
-        <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off"/>
-        <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off"/>
-        <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off"/>
-      </div>
-
-      <div th:if="${error}" class="error-msg">
-        Invalid code — please enter exactly 6 digits.
-      </div>
-
-      <button type="submit" class="btn-primary btn-green">Verify</button>
-
-    </form>
-
-    <!-- Demo mode banner -->
-    <div class="banner-demo">
-      <span class="banner-demo-icon">⚠</span>
-      <p class="banner-demo-text">
-        <strong>Demo Mode:</strong> No email sent! Enter any 6 digits
-        (e.g., <strong>123456</strong>)
-      </p>
-    </div>
-
-    <a class="link-subtle" th:href="@{/login/otp}">Didn't receive a code? Resend code</a>
-
-  </div>
-
-  <script>
-    (function() {
-      var digits = Array.from(document.querySelectorAll('.otp-digit'));
-      var form = document.getElementById('otp-form');
-      var combined = document.getElementById('otp-combined');
-
-      // Auto-focus first digit
-      if (digits[0]) digits[0].focus();
-
-      digits.forEach(function(input, idx) {
-        // Only allow digit input
-        input.addEventListener('input', function() {
-          var val = input.value.replace(/\D/g, '');
-          input.value = val.slice(-1); // keep only last digit
-          if (val && idx < digits.length - 1) {
-            digits[idx + 1].focus();
-          }
-        });
-
-        // Backspace moves focus back
-        input.addEventListener('keydown', function(e) {
-          if (e.key === 'Backspace' && input.value === '' && idx > 0) {
-            digits[idx - 1].focus();
-          }
-        });
-
-        // Paste: spread digits across boxes
-        input.addEventListener('paste', function(e) {
-          e.preventDefault();
-          var pasted = (e.clipboardData || window.clipboardData).getData('text')
+                // Paste: spread digits across boxes
+                input.addEventListener('paste', function (e) {
+                    e.preventDefault();
+                    var pasted = (e.clipboardData || window.clipboardData).getData('text')
                         .replace(/\D/g, '').slice(0, 6);
-          pasted.split('').forEach(function(ch, i) {
-            if (digits[idx + i]) digits[idx + i].value = ch;
-          });
-          var nextIdx = Math.min(idx + pasted.length, digits.length - 1);
-          digits[nextIdx].focus();
-        });
-      });
+                    pasted.split('').forEach(function (ch, i) {
+                        if (digits[idx + i]) digits[idx + i].value = ch;
+                    });
+                    var nextIdx = Math.min(idx + pasted.length, digits.length - 1);
+                    digits[nextIdx].focus();
+                });
+            });
 
-      // Combine digits into hidden input before submit
-      form.addEventListener('submit', function() {
-        combined.value = digits.map(function(d) { return d.value; }).join('');
-      });
-    })();
-  </script>
+            // Combine digits into hidden input before submit
+            form.addEventListener('submit', function () {
+                combined.value = digits.map(function (d) { return d.value; }).join('');
+            });
+        })();
+    </script>
 
 </body>
+
 </html>

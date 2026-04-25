@@ -17,5 +17,6 @@ export async function GET() {
     idpUrl:   process.env.NEXT_PUBLIC_IDP_URL   ?? "https://idp.xaa.darkedges.com",
     clientId: process.env.NEXT_PUBLIC_APP_CLIENT_ID ?? "xaa-client",
     appUrl:   process.env.NEXT_PUBLIC_APP_URL   ?? "https://app.xaa.darkedges.com",
+    mcpUrl:   process.env.NEXT_PUBLIC_MCP_URL   ?? "https://mcp.xaa.darkedges.com/mcp",
   });
 }

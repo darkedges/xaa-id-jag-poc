@@ -76,6 +76,7 @@ services:
       IDP_URL: http://xaa-id-jag-idp-server:9000
       RESOURCE_AS_URL: http://xaa-id-jag-resource-as:9001
       RESOURCE_SERVER_URL: http://xaa-id-jag-resource-server:9002
+      MCP_URL: http://xaa-id-jag-mcp-app:3004
       RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
       RESOURCE_SERVER_ISSUER: https://api.xaa.darkedges.com
       IDP_CLIENT_ID: xaa-client
@@ -87,6 +88,22 @@ services:
       RESOURCE_CLIENT_SECRET: secret
       DEMO_USERNAME: alice
       DEMO_PASSWORD: password
+
+  mcp-app:
+    replicaCount: 1
+    image:
+      repository: darkedges/xaa-mcp-app
+      tag: latest
+      pullPolicy: IfNotPresent
+    containerPort: 3004
+    servicePort: 3004
+    command: []
+    args: []
+    env:
+      RESOURCE_SERVER_URL: http://xaa-id-jag-resource-server:9002
+      RESOURCE_AS_URL: http://xaa-id-jag-resource-as:9001
+      RESOURCE_CLIENT_ID: xaa-resource-client
+      RESOURCE_CLIENT_SECRET: secret
 
 ingress:
   enabled: true
@@ -113,4 +130,9 @@ ingress:
       service: app-web
       port: 3000
       path: /
+      pathType: Prefix
+    - host: mcp.xaa.darkedges.com
+      service: mcp-app
+      port: 3004
+      path: /mcp
       pathType: Prefix

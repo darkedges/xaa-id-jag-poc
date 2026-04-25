@@ -41,15 +41,32 @@ type ServiceStatuses = {
   idp: ServiceState;
   resourceAs: ServiceState;
   resourceServer: ServiceState;
+  mcpServer: ServiceState;
 };
 
-type Step4Endpoint = "/api/todos" | "/api/todos/completed" | "/api/todos/incomplete" | "/api/todos/stats";
+type Step4Mode = "rest" | "mcp";
+type Step4Endpoint =
+  | "todo0://todos"
+  | "todo0://todos/completed"
+  | "todo0://todos/incomplete"
+  | "todo0://todos/stats"
+  | "/api/todos"
+  | "/api/todos/completed"
+  | "/api/todos/incomplete"
+  | "/api/todos/stats";
 
-const STEP4_ENDPOINT_OPTIONS: Array<{ value: Step4Endpoint; label: string }> = [
-  { value: "/api/todos", label: "GET /api/todos" },
-  { value: "/api/todos/completed", label: "GET /api/todos/completed" },
-  { value: "/api/todos/incomplete", label: "GET /api/todos/incomplete" },
-  { value: "/api/todos/stats", label: "GET /api/todos/stats" },
+const STEP4_MCP_ENDPOINT_OPTIONS: Array<{ value: Step4Endpoint; label: string }> = [
+  { value: "todo0://todos", label: "todo0://todos" },
+  { value: "todo0://todos/completed", label: "todo0://todos/completed" },
+  { value: "todo0://todos/incomplete", label: "todo0://todos/incomplete" },
+  { value: "todo0://todos/stats", label: "todo0://todos/stats" },
+];
+
+const STEP4_REST_ENDPOINT_OPTIONS: Array<{ value: Step4Endpoint; label: string }> = [
+  { value: "/api/todos", label: "/api/todos" },
+  { value: "/api/todos/completed", label: "/api/todos/completed" },
+  { value: "/api/todos/incomplete", label: "/api/todos/incomplete" },
+  { value: "/api/todos/stats", label: "/api/todos/stats" },
 ];
 
 // ── Step metadata ──────────────────────────────────────────────────────────────
@@ -77,7 +94,7 @@ const STEPS: Array<{
     to: "IDP",
     toIcon: "🔑",
     description: "The user proves their identity to their Identity Provider via SSO.",
-    why: "Before any delegation can happen, the system needs to verify who the user is. The Identity Provider issues a signed ID Token that cryptographically proves the user's identity — like a digital passport. This token contains the user's identity claims (subject, email, etc.) and is signed so it can't be forged.",
+    why: "Before any delegation can happen, the system needs to verify who the user is. The Identity Provider issues a signed ID Token that cryptographically proves the user's identity - like a digital passport. This token contains the user's identity claims (subject, email, etc.) and is signed so it can't be forged.",
     requires: null,
   },
   {
@@ -90,7 +107,7 @@ const STEPS: Array<{
     to: "IDP",
     toIcon: "🔑",
     description: "AgentO exchanges the user's ID Token for an Identity Assertion Authorization Grant.",
-    why: "The agent can't use the user's ID Token directly — it's scoped to the IDP. Instead, the IDP issues an Identity Assertion JWT Authorization Grant (ID-JAG, IETF draft). This token says: 'This agent is authorised to act for this user, on this specific resource'. The ID-JAG is signed by the IDP and targets the Resource AS.",
+    why: "The agent can't use the user's ID Token directly - it's scoped to the IDP. Instead, the IDP issues an Identity Assertion JWT Authorization Grant (ID-JAG, IETF draft). This token says: 'This agent is authorised to act for this user, on this specific resource'. The ID-JAG is signed by the IDP and targets the Resource AS.",
     requires: 1,
   },
   {
@@ -116,7 +133,7 @@ const STEPS: Array<{
     to: "Resource",
     toIcon: "📦",
     description: "AgentO calls the Resource API with the access token.",
-    why: "The Resource Server validates the Bearer token against the Resource AS's JWKS (standard RFC 7519 JWT validation). No single point of trust — each service independently verifies the token chain. The API returns the user's data, completing the cross-app access flow without the user ever sharing credentials with the agent.",
+    why: "The Resource Server validates the Bearer token against the Resource AS's JWKS (standard RFC 7519 JWT validation). No single point of trust - each service independently verifies the token chain. The API returns the user's data, completing the cross-app access flow without the user ever sharing credentials with the agent.",
     requires: 3,
   },
 ];
@@ -153,9 +170,146 @@ async function postJson(url: string, body?: Record<string, string>): Promise<Ste
   return res.json() as Promise<StepResult>;
 }
 
+function ensureMcpPath(url: string): string {
+  return url.endsWith("/mcp") ? url : `${url.replace(/\/$/, "")}/mcp`;
+}
+
+function resolveMcpUri(endpoint: Step4Endpoint): string {
+  if (endpoint.startsWith("todo0://")) {
+    return endpoint;
+  }
+
+  const map: Record<string, string> = {
+    "/api/todos": "todo0://todos",
+    "/api/todos/completed": "todo0://todos/completed",
+    "/api/todos/incomplete": "todo0://todos/incomplete",
+    "/api/todos/stats": "todo0://todos/stats",
+  };
+  return map[endpoint] ?? "todo0://todos";
+}
+
+function parseMcpRpcText(text: string): { result?: unknown; error?: unknown } {
+  if (!text) return {};
+
+  try {
+    return JSON.parse(text) as { result?: unknown; error?: unknown };
+  } catch {
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("data:"));
+
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const raw = lines[i].slice("data:".length).trim();
+      if (!raw || raw === "[DONE]") continue;
+      try {
+        return JSON.parse(raw) as { result?: unknown; error?: unknown };
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  return { error: { message: "Unable to parse MCP response", raw: text } };
+}
+
+async function readViaMcpDirect(mcpBaseUrl: string, accessToken: string, endpoint: Step4Endpoint): Promise<StepResult> {
+  const mcpUrl = ensureMcpPath(mcpBaseUrl);
+  const baseHeaders = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    Authorization: `Bearer ${accessToken}`,
+  };
+
+  const initializeResponse = await fetch(mcpUrl, {
+    method: "POST",
+    headers: baseHeaders,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "init-1",
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "xaa-ui", version: "1.0.0" },
+      },
+    }),
+  });
+
+  if (!initializeResponse.ok) {
+    const text = await initializeResponse.text();
+    return {
+      step: "resource-data",
+      ok: false,
+      status: initializeResponse.status,
+      data: parseMcpRpcText(text) as Record<string, unknown>,
+    };
+  }
+
+  const sessionId = initializeResponse.headers.get("mcp-session-id");
+  const sessionHeaders = sessionId
+    ? { ...baseHeaders, "mcp-session-id": sessionId }
+    : baseHeaders;
+
+  await fetch(mcpUrl, {
+    method: "POST",
+    headers: sessionHeaders,
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  });
+
+  const readResponse = await fetch(mcpUrl, {
+    method: "POST",
+    headers: sessionHeaders,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "read-1",
+      method: "resources/read",
+      params: { uri: resolveMcpUri(endpoint) },
+    }),
+  });
+
+  const readText = await readResponse.text();
+  const rpc = parseMcpRpcText(readText);
+  if (!readResponse.ok || rpc.error) {
+    return {
+      step: "resource-data",
+      ok: false,
+      status: readResponse.status,
+      data: (rpc.error ?? rpc) as Record<string, unknown>,
+    };
+  }
+
+  const result = rpc.result as { contents?: Array<{ text?: string }> } | undefined;
+  const bodyText = result?.contents?.[0]?.text;
+  if (!bodyText) {
+    return {
+      step: "resource-data",
+      ok: false,
+      status: 502,
+      data: { error: "MCP response missing resource contents" },
+    };
+  }
+
+  try {
+    return {
+      step: "resource-data",
+      ok: true,
+      status: readResponse.status,
+      data: JSON.parse(bodyText) as Record<string, unknown>,
+    };
+  } catch {
+    return {
+      step: "resource-data",
+      ok: true,
+      status: readResponse.status,
+      data: { raw: bodyText },
+    };
+  }
+}
+
 // ── Main component ──────────────────────────────────────────────────────────────
 
-type PublicConfig = { idpUrl: string; clientId: string; appUrl: string };
+type PublicConfig = { idpUrl: string; clientId: string; appUrl: string; mcpUrl: string };
 
 function buildInitialStepPanels(): Record<StepId, StepPanels> {
   return {
@@ -289,7 +443,7 @@ function renderJsonHighlighted(text: string): ReactNode {
 }
 
 function claimString(value: unknown): string {
-  return typeof value === "string" ? value : "—";
+  return typeof value === "string" ? value : "-";
 }
 
 export default function HomePage() {
@@ -312,23 +466,25 @@ export default function HomePage() {
     1: false, 2: false, 3: false, 4: false,
   });
   const [services, setServices] = useState<ServiceStatuses>({
-    idp: "checking", resourceAs: "checking", resourceServer: "checking",
+    idp: "checking", resourceAs: "checking", resourceServer: "checking", mcpServer: "checking",
   });
+  const [step4Mode, setStep4Mode] = useState<Step4Mode>("rest");
   const [step4Endpoint, setStep4Endpoint] = useState<Step4Endpoint>("/api/todos");
   const [publicConfig, setPublicConfig] = useState<PublicConfig>({
     idpUrl: "https://idp.xaa.darkedges.com",
     clientId: "xaa-client",
     appUrl: "https://app.xaa.darkedges.com",
+    mcpUrl: "https://mcp.xaa.darkedges.com/mcp",
   });
 
   const checkServices = useCallback(async () => {
-    setServices({ idp: "checking", resourceAs: "checking", resourceServer: "checking" });
+    setServices({ idp: "checking", resourceAs: "checking", resourceServer: "checking", mcpServer: "checking" });
     try {
       const res = await fetch("/api/services/status", { cache: "no-store" });
       const data = (await res.json()) as ServiceStatuses;
       setServices(data);
     } catch {
-      setServices({ idp: "down", resourceAs: "down", resourceServer: "down" });
+      setServices({ idp: "down", resourceAs: "down", resourceServer: "down", mcpServer: "down" });
     }
   }, []);
 
@@ -441,7 +597,7 @@ export default function HomePage() {
       if (claims) {
         if (id === 1 || id === 2 || id === 3) {
           const expiresUnix = typeof claims.exp === "number" ? claims.exp : null;
-          const expiresAt = expiresUnix ? new Date(expiresUnix * 1000).toLocaleString() : "—";
+          const expiresAt = expiresUnix ? new Date(expiresUnix * 1000).toLocaleString() : "-";
           const tokenType = id === 1
             ? "urn:ietf:params:oauth:token-type:id_token"
             : id === 2
@@ -692,10 +848,10 @@ export default function HomePage() {
         const savedState = sessionStorage.getItem("pkce_state");
         if (msg.state !== savedState) {
           setPanels(1, {
-            response: serializePanel({ error: "State mismatch — possible CSRF, aborting." }),
+            response: serializePanel({ error: "State mismatch - possible CSRF, aborting." }),
           });
           setActiveTab(1, "token");
-          setResult(1, { step: "id-token", ok: false, status: 0, data: { error: "State mismatch — possible CSRF, aborting." } });
+          setResult(1, { step: "id-token", ok: false, status: 0, data: { error: "State mismatch - possible CSRF, aborting." } });
           setStatus(1, "error");
           return;
         }
@@ -809,26 +965,67 @@ export default function HomePage() {
         });
         setActiveTab(3, "token");
       } else {
+        const step4Requests: RequestEntry[] = step4Mode === "mcp"
+          ? [
+              {
+                title: "MCP initialize",
+                method: "POST",
+                url: publicConfig.mcpUrl,
+                copyText: buildCurlPostJson(publicConfig.mcpUrl, {
+                  jsonrpc: "2.0",
+                  id: "init-1",
+                  method: "initialize",
+                }),
+                body: {
+                  jsonrpc: "2.0",
+                  id: "init-1",
+                  method: "initialize",
+                },
+              },
+              {
+                title: "MCP resources/read",
+                method: "POST",
+                url: publicConfig.mcpUrl,
+                copyText: buildCurlPostJson(publicConfig.mcpUrl, {
+                  jsonrpc: "2.0",
+                  id: "read-1",
+                  method: "resources/read",
+                  uri: step4Endpoint,
+                }),
+                body: {
+                  jsonrpc: "2.0",
+                  id: "read-1",
+                  method: "resources/read",
+                  uri: step4Endpoint,
+                },
+              },
+            ]
+          : [
+              {
+                method: "POST",
+                url: `${window.location.origin}/api/demo/resource-data`,
+                copyText: buildCurlPostJson(`${window.location.origin}/api/demo/resource-data`, {
+                  accessToken: tokens.accessToken,
+                  endpoint: step4Endpoint,
+                  mode: step4Mode,
+                }),
+                body: { accessToken: tokens.accessToken, endpoint: step4Endpoint, mode: step4Mode },
+              },
+            ];
+
         setPanels(4, {
-          request: [
-            {
-              method: "POST",
-              url: `${window.location.origin}/api/demo/resource-data`,
-              copyText: buildCurlPostJson(`${window.location.origin}/api/demo/resource-data`, {
-                accessToken: tokens.accessToken,
-                endpoint: step4Endpoint,
-              }),
-              body: { accessToken: tokens.accessToken, endpoint: step4Endpoint },
-            },
-          ],
+          request: step4Requests,
           response: "Waiting for protected resource response...",
           token: tokens.accessToken,
         });
         setActiveTab(4, "response");
-        res = await postJson("/api/demo/resource-data", {
-          accessToken: tokens.accessToken,
-          endpoint: step4Endpoint,
-        });
+        res = step4Mode === "mcp"
+          ? await readViaMcpDirect(publicConfig.mcpUrl, tokens.accessToken, step4Endpoint)
+          : await postJson("/api/demo/resource-data", {
+              accessToken: tokens.accessToken,
+              endpoint: step4Endpoint,
+              mode: step4Mode,
+            });
         setPanels(4, {
           response: serializePanel(res.data),
           token: tokens.accessToken,
@@ -853,6 +1050,7 @@ export default function HomePage() {
     setStepResults({ 1: null, 2: null, 3: null, 4: null });
     setStepPanels(buildInitialStepPanels());
     setActiveTabs({ 1: "token", 2: "token", 3: "token", 4: "response" });
+    setStep4Mode("rest");
     setStep4Endpoint("/api/todos");
   }
 
@@ -885,9 +1083,40 @@ export default function HomePage() {
             <ServiceDot label="IDP" status={services.idp} />
             <ServiceDot label="Auth Server" status={services.resourceAs} />
             <ServiceDot label="Resource" status={services.resourceServer} />
+            <ServiceDot label="MCP Server" status={services.mcpServer} />
             <button className="refresh-btn" onClick={() => void checkServices()}>
               ↻ Refresh
             </button>
+          </div>
+
+          <div className="resource-app-bar">
+            <span className="resource-app-label">Resource app</span>
+            <span className="resource-app-dot" aria-hidden="true" />
+            <span className="resource-app-mode-name">
+              {step4Mode === "rest" ? "TodoO REST API" : "TodoO MCP Server"}
+            </span>
+            <div className="resource-mode-toggle" role="group" aria-label="Resource app mode">
+              <button
+                type="button"
+                className={`resource-mode-btn${step4Mode === "rest" ? " resource-mode-btn-active" : ""}`}
+                onClick={() => {
+                  setStep4Mode("rest");
+                  setStep4Endpoint("/api/todos");
+                }}
+              >
+                REST
+              </button>
+              <button
+                type="button"
+                className={`resource-mode-btn${step4Mode === "mcp" ? " resource-mode-btn-active" : ""}`}
+                onClick={() => {
+                  setStep4Mode("mcp");
+                  setStep4Endpoint("todo0://todos");
+                }}
+              >
+                MCP
+              </button>
+            </div>
           </div>
         </header>
 
@@ -1014,21 +1243,23 @@ export default function HomePage() {
 
                   {step.id === 4 && ready && (
                     <div className="step4-endpoint-group">
-                      <label className="step4-endpoint-label" htmlFor="step4-endpoint">Endpoint</label>
+                      <label className="step4-endpoint-label" htmlFor="step4-endpoint">
+                        {step4Mode === "mcp" ? "MCP Resource URI" : "REST Endpoint"}
+                      </label>
                       <select
                         id="step4-endpoint"
                         className="step4-endpoint-select"
                         value={step4Endpoint}
                         onChange={(e) => setStep4Endpoint(e.target.value as Step4Endpoint)}
                       >
-                        {STEP4_ENDPOINT_OPTIONS.map((option) => (
+                        {(step4Mode === "mcp" ? STEP4_MCP_ENDPOINT_OPTIONS : STEP4_REST_ENDPOINT_OPTIONS).map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
                       </select>
                     </div>
                   )}
 
-                  {/* Request panel — always shown for non-step-1 steps */}
+                  {/* Request panel - always shown for non-step-1 steps */}
                   {!hasInlineRequestTab && stepPanels[step.id].request.length > 0 && (
                     <div className="step-request-panel">
                       {renderStepPanel(step.id, "request")}
@@ -1114,7 +1345,7 @@ export default function HomePage() {
               <h3 className="understanding-h3">Demo Assumptions</h3>
               <dl className="concept-list">
                 <dt>You</dt>
-                <dd>The User — your demo email is your identity</dd>
+                <dd>The User - your demo email is your identity</dd>
                 <dt>AgentO</dt>
                 <dd>Pre-configured AI agent acting as the requesting app</dd>
                 <dt>IdentO</dt>

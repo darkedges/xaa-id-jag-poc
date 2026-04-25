@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Protected API endpoint — the target of the Cross-App Access flow.
+ * Protected API endpoint - the target of the Cross-App Access flow.
  * <p>
  * Returns the claims from the access token issued by the Resource AS.
  * A successful response proves end-to-end ID-JAG flow:
