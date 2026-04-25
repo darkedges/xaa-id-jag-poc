@@ -20,7 +20,7 @@ import java.util.Map;
  * User → IDP → (ID-JAG) → Resource AS → (Access Token) → this API.
  */
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping({"/api/v1", "/api"})
 public class DataController {
 
     @GetMapping("/todos")
