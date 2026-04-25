@@ -339,11 +339,11 @@ function sendRpcResult(res, id, result) {
     });
 }
 
-function sendRpcError(res, id, code, message, data) {
+function sendRpcError(res, id, code, message, data, httpStatus = 200) {
     const error = data === undefined
         ? { code, message }
         : { code, message, data };
-    res.status(200).json({
+    res.status(httpStatus).json({
         jsonrpc: "2.0",
         id,
         error,
@@ -531,11 +531,14 @@ async function main() {
 
                 const result = await fetchResourceWithAuth(path, bearerToken);
                 if (!result.ok) {
+                    const httpStatus = result.response.status === 401 || result.response.status === 403
+                        ? result.response.status
+                        : 200;
                     sendRpcError(res, rpcId, -32000, "Tool call failed", {
                         status: result.response.status,
                         authMode: result.authMode,
                         response: result.body,
-                    });
+                    }, httpStatus);
                     return;
                 }
 
@@ -579,11 +582,59 @@ async function main() {
 
                 const result = await fetchResourceWithAuth(MCP_RESOURCE_MAP[uri], bearerToken);
                 if (!result.ok) {
+                    const httpStatus = result.response.status === 401 || result.response.status === 403
+                        ? result.response.status
+                        : 200;
                     sendRpcError(res, rpcId, -32000, "Resource fetch failed", {
                         status: result.response.status,
                         authMode: result.authMode,
                         response: result.body,
+                    }, httpStatus);
+                    return;
+                }
+
+                sendRpcResult(res, rpcId, {
+                    contents: [
+                        {
+                            uri,
+                            mimeType: "application/json",
+                            text: JSON.stringify(result.body, null, 2),
+                        },
+                    ],
+                });
+                return;
+            }
+
+            // Authorization-aware handling for session-based resources/read.
+            // This preserves MCP JSON-RPC semantics while surfacing 401/403 as HTTP status.
+            if (method === "resources/read") {
+                const uri = req.body?.params?.uri;
+                if (typeof uri !== "string" || !MCP_RESOURCE_MAP[uri]) {
+                    sendRpcError(res, rpcId, -32602, "Invalid params", {
+                        message: "Unknown or missing resource URI",
                     });
+                    return;
+                }
+
+                const session = sessionId ? transports.get(sessionId) : null;
+                const bearerToken = bearerFromRequest(req) ?? session?.bearerToken ?? null;
+                if (!bearerToken) {
+                    sendRpcError(res, rpcId, -32000, "Missing bearer token", {
+                        message: "Send Authorization: Bearer <access-token-or-id-jag>",
+                    }, 401);
+                    return;
+                }
+
+                const result = await fetchResourceWithAuth(MCP_RESOURCE_MAP[uri], bearerToken);
+                if (!result.ok) {
+                    const httpStatus = result.response.status === 401 || result.response.status === 403
+                        ? result.response.status
+                        : 200;
+                    sendRpcError(res, rpcId, -32000, "Resource fetch failed", {
+                        status: result.response.status,
+                        authMode: result.authMode,
+                        response: result.body,
+                    }, httpStatus);
                     return;
                 }
 
