@@ -23,7 +23,7 @@ const MCP_CASES = [
 
 export type TestCaseResult = {
     name: string;
-    type: "setup" | "rest" | "mcp" | "rest-negative";
+    type: "setup" | "rest" | "mcp" | "rest-negative" | "mcp-negative";
     ok: boolean;
     status: number;
     durationMs: number;
@@ -55,6 +55,29 @@ const NEGATIVE_SCOPE_CASES = [
         requestedScope: "todos.stats.reed",
         endpointPath: "/api/v1/todos/stats",
         expectedStatus: 403,
+    },
+];
+
+const MCP_NEGATIVE_SCOPE_CASES = [
+    {
+        name: "NEG MCP scope typo for todo0://todos",
+        requestedScope: "todos.reed",
+        uri: "todo0://todos",
+    },
+    {
+        name: "NEG MCP scope typo for todo0://todos/completed",
+        requestedScope: "todos.completed.reed",
+        uri: "todo0://todos/completed",
+    },
+    {
+        name: "NEG MCP scope typo for todo0://todos/incomplete",
+        requestedScope: "todos.incomplete.reed",
+        uri: "todo0://todos/incomplete",
+    },
+    {
+        name: "NEG MCP scope typo for todo0://todos/stats",
+        requestedScope: "todos.stats.reed",
+        uri: "todo0://todos/stats",
     },
 ];
 
@@ -411,6 +434,79 @@ export async function GET() {
             results.push({
                 name: negative.name,
                 type: "rest-negative",
+                ok: false,
+                status: 0,
+                durationMs: Date.now() - t0,
+                error: String(e),
+            });
+        }
+    }
+
+    // ── Step 6: MCP negative cases (incorrect scopes should be rejected) ───
+    for (const negative of MCP_NEGATIVE_SCOPE_CASES) {
+        const t0 = Date.now();
+        try {
+            const exchangeBody = new URLSearchParams({
+                grant_type: TOKEN_EXCHANGE_GRANT,
+                subject_token: idToken,
+                subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
+                requested_token_type: "urn:ietf:params:oauth:token-type:id-jag",
+                audience: cfg.resourceAsIssuer,
+                resource: `${cfg.resourceServerIssuer}/`,
+                scope: negative.requestedScope,
+            });
+
+            const exchangeRes = await fetch(`${cfg.idpUrl}/oauth2/token`, {
+                method: "POST",
+                headers: {
+                    Authorization: `Basic ${toBasicAuth(cfg.idpClientId, cfg.idpClientSecret)}`,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body: exchangeBody.toString(),
+                cache: "no-store",
+            });
+
+            const exchangeData = (await parseJsonSafe(exchangeRes)) as Record<string, unknown>;
+            if (!exchangeRes.ok || typeof exchangeData.access_token !== "string") {
+                results.push({
+                    name: negative.name,
+                    type: "mcp-negative",
+                    ok: false,
+                    status: exchangeRes.status,
+                    durationMs: Date.now() - t0,
+                    error: "Failed to obtain ID-JAG for MCP negative scope case",
+                    data: exchangeData,
+                });
+                continue;
+            }
+
+            // Use ID-JAG intentionally so MCP exercises its exchange + fetch path.
+            const mcpResult = await runMcpCase(mcpUrl, exchangeData.access_token, negative.uri);
+            const denialSignal = JSON.stringify({
+                error: mcpResult.error,
+                data: mcpResult.data,
+            }).toLowerCase();
+            const denied = !mcpResult.ok && (denialSignal.includes("403") || denialSignal.includes("forbidden") || denialSignal.includes("insufficient"));
+
+            results.push({
+                name: negative.name,
+                type: "mcp-negative",
+                ok: denied,
+                status: mcpResult.status,
+                durationMs: Date.now() - t0,
+                error: denied
+                    ? undefined
+                    : "Expected MCP request to be denied for incorrect scope",
+                data: {
+                    requestedScope: negative.requestedScope,
+                    uri: negative.uri,
+                    mcpResult,
+                },
+            });
+        } catch (e) {
+            results.push({
+                name: negative.name,
+                type: "mcp-negative",
                 ok: false,
                 status: 0,
                 durationMs: Date.now() - t0,
