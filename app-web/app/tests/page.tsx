@@ -397,7 +397,7 @@ export default function TestsPage() {
                                                 {r.durationMs}
                                             </td>
                                         </tr>
-                                        {expandedRows.has(i) && (r.error || r.data) && (
+                                        {expandedRows.has(i) && (r.error || r.data !== undefined) && (
                                             <tr key={`detail-${i}`}>
                                                 <td
                                                     colSpan={5}
@@ -419,7 +419,7 @@ export default function TestsPage() {
                                                             {r.error}
                                                         </div>
                                                     )}
-                                                    {r.data && (
+                                                    {r.data !== undefined && (
                                                         <pre
                                                             style={{
                                                                 margin: 0,
