@@ -34,6 +34,14 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/v1/todos/completed", "/api/todos/completed")
+                            .hasAuthority("SCOPE_todos.completed.read")
+                        .requestMatchers("/api/v1/todos/incomplete", "/api/todos/incomplete")
+                            .hasAuthority("SCOPE_todos.incomplete.read")
+                        .requestMatchers("/api/v1/todos/stats", "/api/todos/stats")
+                            .hasAuthority("SCOPE_todos.stats.read")
+                        .requestMatchers("/api/v1/todos", "/api/todos")
+                            .hasAuthority("SCOPE_todos.read")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )

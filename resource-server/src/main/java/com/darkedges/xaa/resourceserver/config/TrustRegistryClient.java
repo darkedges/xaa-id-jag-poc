@@ -24,12 +24,13 @@ import java.util.regex.Pattern;
 public class TrustRegistryClient {
 
     private static final Logger logger = LoggerFactory.getLogger(TrustRegistryClient.class);
+    private static final String FALLBACK_RESOURCE_AS_BASE_URL = "https://auth.resource.xaa.dev";
 
     private final String resourceAsBaseUrl;
     private final HttpClient httpClient;
 
     public TrustRegistryClient(
-            @Value("${resource-as.base-url:https://auth.xaa.darkedges.com}") String resourceAsBaseUrl) {
+            @Value("${resource-as.base-url:${RESOURCE_AS_BASE_URL:${RESOURCE_AS_URL:https://auth.xaa.darkedges.com}}}") String resourceAsBaseUrl) {
         this.resourceAsBaseUrl = resourceAsBaseUrl;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
@@ -42,9 +43,22 @@ public class TrustRegistryClient {
      * @return List of trusted issuers with their JWKS URIs
      */
     public List<TrustedIssuer> fetchTrustedIssuers() {
+        List<TrustedIssuer> issuers = fetchTrustedIssuersFromBase(resourceAsBaseUrl);
+        if (!issuers.isEmpty()) {
+            return issuers;
+        }
+
+        if (!FALLBACK_RESOURCE_AS_BASE_URL.equals(resourceAsBaseUrl)) {
+            logger.info("Falling back to trust registry at {}", FALLBACK_RESOURCE_AS_BASE_URL);
+            issuers = fetchTrustedIssuersFromBase(FALLBACK_RESOURCE_AS_BASE_URL);
+        }
+        return issuers;
+    }
+
+    private List<TrustedIssuer> fetchTrustedIssuersFromBase(String baseUrl) {
         List<TrustedIssuer> issuers = new ArrayList<>();
         try {
-            String trustUrl = resourceAsBaseUrl + "/admin/trust";
+            String trustUrl = baseUrl + "/admin/trust";
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(trustUrl))
                     .timeout(Duration.ofSeconds(5))
@@ -58,12 +72,12 @@ public class TrustRegistryClient {
                 // Parse JSON array response
                 String json = response.body();
                 issuers = parseIssuersFromJson(json);
-                logger.info("Loaded {} trusted issuers from resource-as", issuers.size());
+                logger.info("Loaded {} trusted issuers from resource-as {}", issuers.size(), baseUrl);
             } else {
                 logger.warn("Failed to fetch trusted issuers from {}: HTTP {}", trustUrl, response.statusCode());
             }
         } catch (Exception e) {
-            logger.error("Error fetching trusted issuers from resource-as", e);
+            logger.warn("Error fetching trusted issuers from resource-as {}", baseUrl, e);
         }
         return issuers;
     }

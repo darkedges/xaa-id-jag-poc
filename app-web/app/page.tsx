@@ -351,16 +351,37 @@ type PublicConfig = {
   idpUrl: string;
   clientId: string;
   appUrl: string;
+  idpAuthScopes: string;
   mcpUrl: string;
   resourceAsUrl: string;
   resourceServerUrl: string;
   resourceAsIssuer: string;
   resourceServerIssuer: string;
+  resourceScopes: string;
+  resourceScopeTodos: string;
+  resourceScopeCompleted: string;
+  resourceScopeIncomplete: string;
+  resourceScopeStats: string;
   resourceClientId: string;
   idpClientId: string;
   idpClientSecret: string;
   resourceClientSecret: string;
 };
+
+function resolveResourceScope(endpoint: Step4Endpoint, cfg: PublicConfig): string {
+  const legacyDefault = cfg.resourceScopes || "todos.read todos.completed.read todos.incomplete.read todos.stats.read";
+
+  if (endpoint === "todo0://todos/completed" || endpoint === "/api/todos/completed") {
+    return cfg.resourceScopeCompleted || legacyDefault;
+  }
+  if (endpoint === "todo0://todos/incomplete" || endpoint === "/api/todos/incomplete") {
+    return cfg.resourceScopeIncomplete || legacyDefault;
+  }
+  if (endpoint === "todo0://todos/stats" || endpoint === "/api/todos/stats") {
+    return cfg.resourceScopeStats || legacyDefault;
+  }
+  return cfg.resourceScopeTodos || legacyDefault;
+}
 
 function buildInitialStepPanels(): Record<StepId, StepPanels> {
   return {
@@ -549,11 +570,17 @@ export default function HomePage() {
     idpUrl: "https://idp.xaa.darkedges.com",
     clientId: "xaa-client",
     appUrl: "https://app.xaa.darkedges.com",
+    idpAuthScopes: "openid profile email",
     mcpUrl: "https://mcp.xaa.darkedges.com/mcp",
     resourceAsUrl: "https://auth.xaa.darkedges.com",
     resourceServerUrl: "https://api.xaa.darkedges.com",
     resourceAsIssuer: "https://auth.xaa.darkedges.com",
     resourceServerIssuer: "https://api.xaa.darkedges.com",
+    resourceScopes: "todos.read todos.completed.read todos.incomplete.read todos.stats.read",
+    resourceScopeTodos: "todos.read todos.completed.read todos.incomplete.read todos.stats.read",
+    resourceScopeCompleted: "todos.completed.read",
+    resourceScopeIncomplete: "todos.incomplete.read",
+    resourceScopeStats: "todos.stats.read",
     resourceClientId: "xaa-resource-client",
     idpClientId: "xaa-client",
     idpClientSecret: "secret",
@@ -926,7 +953,7 @@ export default function HomePage() {
       const authorizeParams = {
         client_id: clientId,
         response_type: "code",
-        scope: "openid profile email",
+        scope: publicConfig.idpAuthScopes || "openid profile email",
         login_hint: email.trim().toLowerCase(),
         code_challenge: challenge,
         code_challenge_method: "S256",
@@ -1103,6 +1130,7 @@ export default function HomePage() {
       if (id === 2) {
         // RFC 8693 Token Exchange - direct call to IDP with Basic auth
         const tokenUrl = `${publicConfig.idpUrl}/oauth2/token`;
+        const selectedResourceScope = resolveResourceScope(step4Endpoint, publicConfig);
         
         // Construct Basic auth header
         const basicAuth = Buffer.from(
@@ -1117,7 +1145,7 @@ export default function HomePage() {
           requested_token_type: "urn:ietf:params:oauth:token-type:id-jag",
           audience: publicConfig.resourceAsIssuer,
           resource: publicConfig.resourceServerIssuer + "/",
-          scope: "todos.read",
+          scope: selectedResourceScope,
         });
         
         const curlCommand = `curl '${tokenUrl}' \\
@@ -1559,7 +1587,7 @@ export default function HomePage() {
                   </button>
                   {isExpanded && <p className="why-text">{step.why}</p>}
 
-                  {step.id === 4 && ready && status === "idle" && (
+                  {step.id === 4 && sessionStarted && status === "idle" && (
                     <div className="step4-endpoint-group">
                       <label className="step4-endpoint-label" htmlFor="step4-endpoint">
                         {step4Mode === "mcp" ? "MCP Resource URI" : "REST Endpoint"}
@@ -1574,6 +1602,7 @@ export default function HomePage() {
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
                       </select>
+                      <p className="email-note">Step 2 will request scope: {resolveResourceScope(step4Endpoint, publicConfig)}</p>
                     </div>
                   )}
 

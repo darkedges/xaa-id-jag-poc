@@ -24,25 +24,25 @@ import java.util.Map;
 public class DataController {
 
     @GetMapping("/todos")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAuthority('SCOPE_todos.read')")
     public ResponseEntity<Map<String, Object>> getTodos(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(buildTodosResponse(jwt, null));
     }
 
     @GetMapping("/todos/completed")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAuthority('SCOPE_todos.completed.read')")
     public ResponseEntity<Map<String, Object>> getCompletedTodos(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(buildTodosResponse(jwt, Boolean.TRUE));
     }
 
     @GetMapping("/todos/incomplete")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAuthority('SCOPE_todos.incomplete.read')")
     public ResponseEntity<Map<String, Object>> getIncompleteTodos(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(buildTodosResponse(jwt, Boolean.FALSE));
     }
 
     @GetMapping("/todos/stats")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAuthority('SCOPE_todos.stats.read')")
     public ResponseEntity<Map<String, Object>> getTodoStats(@AuthenticationPrincipal Jwt jwt) {
         List<Map<String, Object>> todos = sampleTodos();
         long completed = todos.stream().filter(t -> Boolean.TRUE.equals(t.get("completed"))).count();

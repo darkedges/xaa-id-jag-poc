@@ -37,6 +37,10 @@ services:
     container_name: xaa-resource-as
     ports:
       - "9001:9001"
+    environment:
+      RESOURCE_AS_TRUST_STORE_FILE: /data/trust-registry/trust-registry.json
+    volumes:
+      - resource-as-trust-registry:/data/trust-registry
     depends_on:
       - idp-server
     networks:
@@ -80,10 +84,16 @@ services:
       NEXT_PUBLIC_IDP_URL: https://idp.xaa.darkedges.com
       NEXT_PUBLIC_APP_CLIENT_ID: xaa-client
       NEXT_PUBLIC_APP_URL: https://app.xaa.darkedges.com
+      NEXT_PUBLIC_IDP_AUTH_SCOPES: openid profile email
       NEXT_PUBLIC_RESOURCE_AS_URL: https://auth.xaa.darkedges.com
       NEXT_PUBLIC_RESOURCE_SERVER_URL: https://api.xaa.darkedges.com
       NEXT_PUBLIC_RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
       NEXT_PUBLIC_RESOURCE_SERVER_ISSUER: https://api.xaa.darkedges.com
+      NEXT_PUBLIC_RESOURCE_SCOPES: todos.read todos.completed.read todos.incomplete.read todos.stats.read
+      NEXT_PUBLIC_RESOURCE_SCOPE_TODOS: todos.read todos.completed.read todos.incomplete.read todos.stats.read
+      NEXT_PUBLIC_RESOURCE_SCOPE_COMPLETED: todos.completed.read
+      NEXT_PUBLIC_RESOURCE_SCOPE_INCOMPLETE: todos.incomplete.read
+      NEXT_PUBLIC_RESOURCE_SCOPE_STATS: todos.stats.read
       NEXT_PUBLIC_RESOURCE_CLIENT_ID: xaa-resource-client
       NEXT_PUBLIC_IDP_CLIENT_ID: xaa-client
       # ⚠️ SECURITY WARNING: Exposing secrets to browser is demo only
@@ -127,3 +137,6 @@ services:
 networks:
   xaa-net:
     name: xaa-id-jag-net
+
+volumes:
+  resource-as-trust-registry:

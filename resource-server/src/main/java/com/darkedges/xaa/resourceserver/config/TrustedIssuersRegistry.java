@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,12 +40,16 @@ public class TrustedIssuersRegistry implements JwtDecoder {
     private final Map<String, JwtDecoder> decoders = new ConcurrentHashMap<>();
     private final TrustRegistryClient trustRegistryClient;
     private static final String DEFAULT_ISSUER = "https://auth.xaa.darkedges.com";
-    private static final String DEFAULT_JWKS_URI = "http://xaa-id-jag-resource-as:9001/oauth2/jwks";
+    private final String defaultJwksUri;
 
-    public TrustedIssuersRegistry(TrustRegistryClient trustRegistryClient) {
+    public TrustedIssuersRegistry(
+            TrustRegistryClient trustRegistryClient,
+            @Value("${resource-as.default-jwks-uri:http://xaa-id-jag-resource-as:9001/oauth2/jwks}") String defaultJwksUri) {
         this.trustRegistryClient = trustRegistryClient;
-        // Add default issuer as fallback
-        addIssuer(DEFAULT_ISSUER, DEFAULT_JWKS_URI);
+        this.defaultJwksUri = defaultJwksUri;
+        // Seed only the canonical Resource AS issuer; all other issuers (including aliases)
+        // are loaded from the trust registry so their JWKS URIs are correct.
+        addIssuer(DEFAULT_ISSUER, this.defaultJwksUri);
     }
 
     @PostConstruct
@@ -55,10 +60,10 @@ public class TrustedIssuersRegistry implements JwtDecoder {
     public synchronized void reloadTrustedIssuers() {
         logger.info("Loading trusted issuers from resource-as trust registry...");
         try {
-            // Keep default issuer, clear others
+            // Always keep the canonical default issuer; all others come from the trust registry.
             Map<String, JwtDecoder> newDecoders = new ConcurrentHashMap<>();
-            newDecoders.put(DEFAULT_ISSUER, decoders.getOrDefault(DEFAULT_ISSUER, null));
-            
+            newDecoders.put(DEFAULT_ISSUER, decoders.getOrDefault(DEFAULT_ISSUER, buildDecoder(defaultJwksUri)));
+
             var trustedIssuers = trustRegistryClient.fetchTrustedIssuers();
             for (var issuer : trustedIssuers) {
                 try {
@@ -73,7 +78,7 @@ public class TrustedIssuersRegistry implements JwtDecoder {
             logger.info("Successfully loaded {} trusted issuers", trustedIssuers.size());
         } catch (Exception e) {
             logger.warn("Failed to load trusted issuers from resource-as", e);
-            logger.info("Using default issuer: {}", DEFAULT_ISSUER);
+            logger.info("Using default issuer only: {}", DEFAULT_ISSUER);
         }
     }
 

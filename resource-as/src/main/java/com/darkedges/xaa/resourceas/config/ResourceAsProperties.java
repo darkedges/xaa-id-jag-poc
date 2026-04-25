@@ -17,6 +17,9 @@ public class ResourceAsProperties {
     /** JWKS URI of the trusted IDP - used to verify ID-JAG signatures. */
     private String trustedIdpJwksUri;
 
+    /** File path where the trust registry is persisted across restarts. */
+    private String trustStoreFile;
+
     public String getIssuer() {
         return issuer;
     }
@@ -39,5 +42,13 @@ public class ResourceAsProperties {
 
     public void setTrustedIdpJwksUri(String trustedIdpJwksUri) {
         this.trustedIdpJwksUri = trustedIdpJwksUri;
+    }
+
+    public String getTrustStoreFile() {
+        return trustStoreFile;
+    }
+
+    public void setTrustStoreFile(String trustStoreFile) {
+        this.trustStoreFile = trustStoreFile;
     }
 }

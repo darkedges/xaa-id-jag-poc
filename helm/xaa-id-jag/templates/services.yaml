@@ -52,6 +52,17 @@ spec:
               value: {{ $value | quote }}
             {{- end }}
           {{- end }}
+          {{- if and (eq $name "resource-as") $.Values.persistence.resourceAsTrustRegistry.enabled }}
+          volumeMounts:
+            - name: resource-as-trust-registry
+              mountPath: {{ $.Values.persistence.resourceAsTrustRegistry.mountPath | quote }}
+          {{- end }}
+      {{- if and (eq $name "resource-as") $.Values.persistence.resourceAsTrustRegistry.enabled }}
+      volumes:
+        - name: resource-as-trust-registry
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-resource-as-trust-registry" (include "xaa-id-jag.fullname" $)) $.Values.persistence.resourceAsTrustRegistry.existingClaim }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
