@@ -14,6 +14,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
 
 /**
  * Default (non-AS) security filter chain for the IDP server.
@@ -33,6 +39,7 @@ public class SecurityConfig {
     @Order(2)
     public SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
         http
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/test/**").authenticated()
                         .anyRequest().permitAll()
@@ -48,9 +55,60 @@ public class SecurityConfig {
                         // LoginController handles /login/initiate and /login/otp instead.
                         .loginProcessingUrl("/login-form-disabled")
                         .permitAll()
+                )
+                .logout(logout -> logout
+                        .logoutRequestMatcher(request ->
+                                request.getMethod() != null
+                                        && request.getMethod().equalsIgnoreCase("GET")
+                                        && "/logout".equals(request.getServletPath()))
+                        .invalidateHttpSession(true)
+                        .clearAuthentication(true)
+                        .deleteCookies("JSESSIONID")
+                        .logoutSuccessHandler((request, response, authentication) -> {
+                                                        String requestedWith = request.getHeader("X-Requested-With");
+                                                        if ("XMLHttpRequest".equalsIgnoreCase(requestedWith)) {
+                                                                response.setStatus(204);
+                                                                return;
+                                                        }
+                            String continueUrl = request.getParameter("continue");
+                            if (StringUtils.hasText(continueUrl)) {
+                                response.sendRedirect(continueUrl);
+                                return;
+                            }
+                            response.sendRedirect("/login?logout");
+                        })
                 );
         return http.build();
     }
+
+        @Bean
+        public CorsConfigurationSource corsConfigurationSource() {
+                CorsConfiguration config = new CorsConfiguration();
+                config.setAllowedOriginPatterns(List.of("*"));
+                config.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
+                config.setAllowedHeaders(List.of("*"));
+                config.setExposedHeaders(List.of("*"));
+                config.setAllowCredentials(false);
+
+                CorsConfiguration logoutConfig = new CorsConfiguration();
+                logoutConfig.setAllowedOrigins(List.of(
+                        "https://app.xaa.darkedges.com",
+                        "http://localhost:3000",
+                        "http://localhost:9003"
+                ));
+                logoutConfig.setAllowedMethods(List.of("GET", "OPTIONS"));
+                logoutConfig.setAllowedHeaders(List.of("*"));
+                logoutConfig.setExposedHeaders(List.of("*"));
+                logoutConfig.setAllowCredentials(true);
+
+                UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+                source.registerCorsConfiguration("/oauth2/**", config);
+                source.registerCorsConfiguration("/.well-known/**", config);
+                source.registerCorsConfiguration("/login", config);
+                source.registerCorsConfiguration("/login/**", config);
+                source.registerCorsConfiguration("/logout", logoutConfig);
+                return source;
+        }
 
     @Bean
     public UserDetailsService userDetailsService() {

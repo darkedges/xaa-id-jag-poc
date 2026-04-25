@@ -90,15 +90,25 @@ public class AuthorizationServerConfig {
 
         RequestMatcher endpointsMatcher = authorizationServerConfigurer.getEndpointsMatcher();
 
+        // RequestMatcher for browser requests (text/html) EXCLUDING token endpoint.
+        // This ensures token-exchange requests return JSON errors, not HTML redirects.
+        RequestMatcher htmlRequestsExcludingTokenEndpoint = request ->
+                request.getMethod() != null &&
+                !request.getMethod().equalsIgnoreCase("POST") &&
+                request.getServletPath() != null &&
+                !request.getServletPath().startsWith("/oauth2/token") &&
+                new MediaTypeRequestMatcher(MediaType.TEXT_HTML).matches(request);
+
         http.securityMatcher(endpointsMatcher)
+                .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 .csrf(csrf -> csrf.ignoringRequestMatchers(endpointsMatcher))
-                // Redirect browser (text/html) requests to the custom login page
-                // when not yet authenticated, instead of returning a 401 Bearer challenge.
+                // Redirect browser (text/html) GET requests to the custom login page
+                // when not yet authenticated, but NOT for token endpoints (POST /oauth2/token).
                 .exceptionHandling(exceptions -> exceptions
                         .defaultAuthenticationEntryPointFor(
                                 new LoginUrlAuthenticationEntryPoint("/login"),
-                                new MediaTypeRequestMatcher(MediaType.TEXT_HTML)
+                                htmlRequestsExcludingTokenEndpoint
                         )
                 )
                 .with(authorizationServerConfigurer, Customizer.withDefaults());

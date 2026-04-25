@@ -110,29 +110,46 @@ ingress:
   className: nginx
   annotations: {}
   tls: []
-  hosts:
-    - host: idp.xaa.darkedges.com
-      service: idp-server
-      port: 9000
-      path: /
-      pathType: Prefix
-    - host: auth.xaa.darkedges.com
-      service: resource-as
-      port: 9001
-      path: /
-      pathType: Prefix
-    - host: api.xaa.darkedges.com
-      service: resource-server
-      port: 9002
-      path: /
-      pathType: Prefix
-    - host: app.xaa.darkedges.com
-      service: app-web
-      port: 3000
-      path: /
-      pathType: Prefix
-    - host: mcp.xaa.darkedges.com
-      service: mcp-app
-      port: 3004
-      path: /mcp
-      pathType: Prefix
+  # Hosts with multiple paths - consolidated to avoid duplicate host rules
+  hostRules:
+    idp.xaa.darkedges.com:
+      - service: idp-server
+        port: 9000
+        path: /
+        pathType: Prefix
+    auth.xaa.darkedges.com:
+      - service: resource-as
+        port: 9001
+        path: /
+        pathType: Prefix
+      - service: resource-as
+        port: 9001
+        path: /oauth2/token
+        pathType: Exact
+    api.xaa.darkedges.com:
+      - service: resource-server
+        port: 9002
+        path: /
+        pathType: Prefix
+    app.xaa.darkedges.com:
+      - service: app-web
+        port: 3000
+        path: /
+        pathType: Prefix
+    mcp.xaa.darkedges.com:
+      - service: mcp-app
+        port: 3004
+        path: /mcp
+        pathType: Prefix
+
+# Dedicated ingress rule for REST API rewrite:
+# https://api.xaa.darkedges.com/api/todos -> resource-server /api/v1/todos
+ingressApiTodosRewrite:
+  enabled: true
+  className: nginx
+  host: api.xaa.darkedges.com
+  service: resource-server
+  port: 9002
+  path: /api/todos(.*)
+  pathType: ImplementationSpecific
+  rewriteTarget: /api/v1/todos$1

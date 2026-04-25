@@ -45,13 +45,14 @@ public class AuthorizationServerConfig {
             HttpSecurity http,
             JwtDecoder idpJwtDecoder,
             JwtEncoder jwtEncoder,
-            ResourceAsProperties props) throws Exception {
+            ResourceAsProperties props,
+            TrustRegistry trustRegistry) throws Exception {
 
         OAuth2AuthorizationServerConfigurer authorizationServerConfigurer =
                 new OAuth2AuthorizationServerConfigurer();
 
         JwtBearerGrantAuthenticationProvider jwtBearerProvider =
-                new JwtBearerGrantAuthenticationProvider(idpJwtDecoder, jwtEncoder, props);
+                new JwtBearerGrantAuthenticationProvider(idpJwtDecoder, jwtEncoder, props, trustRegistry);
 
         authorizationServerConfigurer.tokenEndpoint(tokenEndpoint -> tokenEndpoint
                 .accessTokenRequestConverter(new JwtBearerGrantAuthenticationConverter())
@@ -71,6 +72,7 @@ public class AuthorizationServerConfig {
         RequestMatcher endpointsMatcher = authorizationServerConfigurer.getEndpointsMatcher();
 
         http.securityMatcher(endpointsMatcher)
+                .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 .csrf(csrf -> csrf.ignoringRequestMatchers(endpointsMatcher))
                 .with(authorizationServerConfigurer, Customizer.withDefaults());
@@ -91,6 +93,7 @@ public class AuthorizationServerConfig {
                 .clientId("xaa-resource-client")
                 .clientSecret("{noop}secret")
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(new AuthorizationGrantType(
                         "urn:ietf:params:oauth:grant-type:jwt-bearer"))
                 .scope("openid")

@@ -15,10 +15,11 @@ spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- end }}
   rules:
-    {{- range .Values.ingress.hosts }}
-    - host: {{ .host | quote }}
+    {{- range $host, $paths := .Values.ingress.hostRules }}
+    - host: {{ $host | quote }}
       http:
         paths:
+          {{- range $paths }}
           - path: {{ .path }}
             pathType: {{ .pathType }}
             backend:
@@ -26,6 +27,7 @@ spec:
                 name: {{ include "xaa-id-jag.serviceName" (dict "root" $ "name" .service) }}
                 port:
                   number: {{ .port }}
+          {{- end }}
     {{- end }}
   {{- with .Values.ingress.tls }}
   tls:

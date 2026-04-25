@@ -1,6 +1,7 @@
 package com.darkedges.xaa.resourceas.grant;
 
 import com.darkedges.xaa.resourceas.config.ResourceAsProperties;
+import com.darkedges.xaa.resourceas.config.TrustRegistry;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -53,6 +54,7 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
     private final JwtDecoder idpJwtDecoder;
     private final JwtEncoder jwtEncoder;
     private final ResourceAsProperties props;
+    private final TrustRegistry trustRegistry;
 
     /** In-memory JTI store for replay detection (PoC only - not suitable for production). */
     private final Set<String> usedJtis = ConcurrentHashMap.newKeySet();
@@ -60,10 +62,12 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
     public JwtBearerGrantAuthenticationProvider(
             JwtDecoder idpJwtDecoder,
             JwtEncoder jwtEncoder,
-            ResourceAsProperties props) {
+            ResourceAsProperties props,
+            TrustRegistry trustRegistry) {
         this.idpJwtDecoder = idpJwtDecoder;
         this.jwtEncoder = jwtEncoder;
         this.props = props;
+        this.trustRegistry = trustRegistry;
     }
 
     @Override
@@ -96,9 +100,9 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
                     "typ header must be oauth-id-jag+jwt, got: " + typ, null));
         }
 
-        // 4. Validate iss = trusted IDP issuer
+        // 4. Validate iss = a trusted IDP issuer (checked against the dynamic TrustRegistry)
         String iss = idJag.getIssuer() != null ? idJag.getIssuer().toString() : null;
-        if (!props.getTrustedIdpIssuer().equals(iss)) {
+        if (iss == null || !trustRegistry.isTrusted(iss)) {
             throw new OAuth2AuthenticationException(new OAuth2Error(
                     OAuth2ErrorCodes.INVALID_GRANT, "Untrusted issuer: " + iss, null));
         }

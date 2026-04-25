@@ -13,10 +13,21 @@ export const dynamic = "force-dynamic";
  * contain stale values from before the env vars were added.
  */
 export async function GET() {
-  return NextResponse.json({
-    idpUrl:   process.env.NEXT_PUBLIC_IDP_URL   ?? "https://idp.xaa.darkedges.com",
-    clientId: process.env.NEXT_PUBLIC_APP_CLIENT_ID ?? "xaa-client",
-    appUrl:   process.env.NEXT_PUBLIC_APP_URL   ?? "https://app.xaa.darkedges.com",
-    mcpUrl:   process.env.NEXT_PUBLIC_MCP_URL   ?? "https://mcp.xaa.darkedges.com/mcp",
-  });
+    return NextResponse.json({
+        idpUrl: process.env.NEXT_PUBLIC_IDP_URL ?? "https://idp.xaa.darkedges.com",
+        clientId: process.env.NEXT_PUBLIC_APP_CLIENT_ID ?? "xaa-client",
+        appUrl: process.env.NEXT_PUBLIC_APP_URL ?? "https://app.xaa.darkedges.com",
+        mcpUrl: process.env.NEXT_PUBLIC_MCP_URL ?? "https://mcp.xaa.darkedges.com/mcp",
+        resourceAsUrl: process.env.NEXT_PUBLIC_RESOURCE_AS_URL ?? "https://auth.xaa.darkedges.com",
+        resourceServerUrl: process.env.NEXT_PUBLIC_RESOURCE_SERVER_URL ?? "https://api.xaa.darkedges.com",
+        resourceAsIssuer: process.env.NEXT_PUBLIC_RESOURCE_AS_ISSUER ?? "https://auth.xaa.darkedges.com",
+        resourceServerIssuer: process.env.NEXT_PUBLIC_RESOURCE_SERVER_ISSUER ?? "https://api.xaa.darkedges.com",
+        resourceClientId: process.env.NEXT_PUBLIC_RESOURCE_CLIENT_ID ?? "xaa-resource-client",
+        resourceAsAdminUrl: process.env.NEXT_PUBLIC_RESOURCE_AS_ADMIN_URL ?? "https://auth.xaa.darkedges.com",
+        // ⚠️ SECURITY WARNING: Exposing client secrets to the browser is a security anti-pattern.
+        // This is only for demo purposes. In production, use server-side token exchange endpoints.
+        idpClientId: process.env.NEXT_PUBLIC_IDP_CLIENT_ID ?? "xaa-client",
+        idpClientSecret: process.env.NEXT_PUBLIC_IDP_CLIENT_SECRET ?? "secret",
+        resourceClientSecret: process.env.NEXT_PUBLIC_RESOURCE_CLIENT_SECRET ?? "secret",
+    });
 }

@@ -44,6 +44,16 @@ type ServiceStatuses = {
   mcpServer: ServiceState;
 };
 
+type PersistedSessionState = {
+  email?: string;
+  sessionStarted?: boolean;
+  tokens?: Tokens;
+  stepStatus?: Record<StepId, StepStatus>;
+  stepResults?: Record<StepId, StepResult | null>;
+};
+
+const SESSION_STORAGE_KEY = "xaa_demo_session_state";
+
 type Step4Mode = "rest" | "mcp";
 type Step4Endpoint =
   | "todo0://todos"
@@ -161,13 +171,34 @@ async function generateCodeChallenge(verifier: string): Promise<string> {
 
 // ── API helper ──────────────────────────────────────────────────────────────────
 
-async function postJson(url: string, body?: Record<string, string>): Promise<StepResult> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : "{}",
+async function readViaRestDirect(resourceUrl: string, accessToken: string): Promise<StepResult> {
+  const response = await fetch(resourceUrl, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
   });
-  return res.json() as Promise<StepResult>;
+
+  const text = await response.text();
+  let data: Record<string, unknown>;
+
+  if (!text) {
+    data = {};
+  } else {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { raw: text };
+    }
+  }
+
+  return {
+    step: "resource-data",
+    ok: response.ok,
+    status: response.status,
+    data,
+  };
 }
 
 function ensureMcpPath(url: string): string {
@@ -309,7 +340,20 @@ async function readViaMcpDirect(mcpBaseUrl: string, accessToken: string, endpoin
 
 // ── Main component ──────────────────────────────────────────────────────────────
 
-type PublicConfig = { idpUrl: string; clientId: string; appUrl: string; mcpUrl: string };
+type PublicConfig = {
+  idpUrl: string;
+  clientId: string;
+  appUrl: string;
+  mcpUrl: string;
+  resourceAsUrl: string;
+  resourceServerUrl: string;
+  resourceAsIssuer: string;
+  resourceServerIssuer: string;
+  resourceClientId: string;
+  idpClientId: string;
+  idpClientSecret: string;
+  resourceClientSecret: string;
+};
 
 function buildInitialStepPanels(): Record<StepId, StepPanels> {
   return {
@@ -475,6 +519,14 @@ export default function HomePage() {
     clientId: "xaa-client",
     appUrl: "https://app.xaa.darkedges.com",
     mcpUrl: "https://mcp.xaa.darkedges.com/mcp",
+    resourceAsUrl: "https://auth.xaa.darkedges.com",
+    resourceServerUrl: "https://api.xaa.darkedges.com",
+    resourceAsIssuer: "https://auth.xaa.darkedges.com",
+    resourceServerIssuer: "https://api.xaa.darkedges.com",
+    resourceClientId: "xaa-resource-client",
+    idpClientId: "xaa-client",
+    idpClientSecret: "secret",
+    resourceClientSecret: "secret",
   });
 
   const checkServices = useCallback(async () => {
@@ -487,6 +539,35 @@ export default function HomePage() {
       setServices({ idp: "down", resourceAs: "down", resourceServer: "down", mcpServer: "down" });
     }
   }, []);
+
+  // ── Session persistence ──────────────────────────────────────────────────
+  // Load persisted session state from localStorage on first mount.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as PersistedSessionState;
+      if (saved.email) setEmail(saved.email);
+      if (saved.sessionStarted) setSessionStarted(saved.sessionStarted);
+      if (saved.tokens) setTokens(saved.tokens);
+      if (saved.stepStatus) setStepStatus(saved.stepStatus);
+      if (saved.stepResults) setStepResults(saved.stepResults);
+    } catch {
+      // Ignore malformed localStorage values and start fresh
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Save key session state to localStorage whenever it changes.
+  // Debounced via useEffect dependency array — only fires after React commit.
+  useEffect(() => {
+    try {
+      const body: PersistedSessionState = { email, sessionStarted, tokens, stepStatus, stepResults };
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(body));
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+  }, [email, sessionStarted, tokens, stepStatus, stepResults]);
 
   useEffect(() => {
     void checkServices();
@@ -509,6 +590,13 @@ export default function HomePage() {
   function setActiveTab(id: StepId, tab: StepTab) {
     setActiveTabs((prev) => ({ ...prev, [id]: tab }));
   }
+
+  function prepareStep4AnotherRequest() {
+    setStepStatus((prev) => ({ ...prev, 4: "idle" }));
+    setStepResults((prev) => ({ ...prev, 4: null }));
+    setActiveTabs((prev) => ({ ...prev, 4: "response" }));
+  }
+
   async function copyRequestCommand(id: StepId) {
     const text = stepPanels[id].request
       .map((request) => request.copyText)
@@ -717,7 +805,7 @@ export default function HomePage() {
             <button
               type="button"
               className="step4-try-btn"
-              onClick={() => void executeStep(4)}
+              onClick={prepareStep4AnotherRequest}
             >
               Try another request
             </button>
@@ -797,7 +885,20 @@ export default function HomePage() {
         "/oauth2/authorize?" +
         new URLSearchParams(authorizeParams).toString();
 
-      const popup = window.open(authUrl, "xaa-login", "width=480,height=680,popup=1,scrollbars=yes");
+      const popupWidth = 480;
+      const popupHeight = 680;
+      const dualScreenLeft = window.screenLeft ?? window.screenX ?? 0;
+      const dualScreenTop = window.screenTop ?? window.screenY ?? 0;
+      const windowWidth = window.outerWidth || window.innerWidth || document.documentElement.clientWidth || screen.width;
+      const windowHeight = window.outerHeight || window.innerHeight || document.documentElement.clientHeight || screen.height;
+      const left = Math.max(0, dualScreenLeft + Math.round((windowWidth - popupWidth) / 2));
+      const top = Math.max(0, dualScreenTop + Math.round((windowHeight - popupHeight) / 2));
+
+      const popup = window.open(
+        authUrl,
+        "xaa-login",
+        `width=${popupWidth},height=${popupHeight},left=${left},top=${top},popup=1,scrollbars=yes`
+      );
 
       if (!popup) {
         setPanels(1, {
@@ -868,27 +969,44 @@ export default function HomePage() {
             {
               title: "Code exchange",
               method: "POST",
-              url: `${window.location.origin}/api/auth/exchange`,
-              copyText: buildCurlPostJson(`${window.location.origin}/api/auth/exchange`, {
+              url: `${idpUrl}/oauth2/token`,
+              copyText: buildCurlPostJson(`${idpUrl}/oauth2/token`, {
+                grant_type: "authorization_code",
+                client_id: publicConfig.idpClientId,
                 code: msg.code,
-                codeVerifier: savedVerifier,
-                redirectUri,
+                code_verifier: savedVerifier,
+                redirect_uri: redirectUri,
               }),
               body: {
+                grant_type: "authorization_code",
+                client_id: publicConfig.idpClientId,
                 code: msg.code,
-                codeVerifier: savedVerifier,
-                redirectUri,
+                code_verifier: savedVerifier,
+                redirect_uri: redirectUri,
               },
             },
           ],
         });
         try {
-          const res = await fetch("/api/auth/exchange", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code: msg.code, codeVerifier: savedVerifier, redirectUri }),
+          const exchangeBody = new URLSearchParams({
+            grant_type: "authorization_code",
+            client_id: publicConfig.idpClientId,
+            code: msg.code,
+            code_verifier: savedVerifier,
+            redirect_uri: redirectUri,
           });
-          const result = (await res.json()) as StepResult;
+          const res = await fetch(`${idpUrl}/oauth2/token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: exchangeBody.toString(),
+          });
+          const resData = await res.json();
+          const result: StepResult = {
+            step: "id-token",
+            ok: res.ok,
+            status: res.status,
+            data: resData,
+          };
           if (result.ok && typeof result.data.id_token === "string") {
             setTokens((t) => ({ ...t, idToken: result.data.id_token as string }));
           }
@@ -916,23 +1034,76 @@ export default function HomePage() {
     try {
       let res: StepResult;
       if (id === 2) {
+        // RFC 8693 Token Exchange - direct call to IDP with Basic auth
+        const tokenUrl = `${publicConfig.idpUrl}/oauth2/token`;
+        
+        // Construct Basic auth header
+        const basicAuth = Buffer.from(
+          `${publicConfig.idpClientId}:${publicConfig.idpClientSecret}`
+        ).toString("base64");
+        
+        // Build token exchange request body
+        const tokenExchangeBody = new URLSearchParams({
+          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+          subject_token: tokens.idToken,
+          subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
+          requested_token_type: "urn:ietf:params:oauth:token-type:id-jag",
+          audience: publicConfig.resourceAsIssuer,
+          resource: publicConfig.resourceServerIssuer + "/",
+          scope: "todos.read",
+        });
+        
+        const curlCommand = `curl '${tokenUrl}' \\
+  -H 'authorization: Basic ${basicAuth}' \\
+  -H 'content-type: application/x-www-form-urlencoded' \\
+  --data-raw '${tokenExchangeBody.toString()}'`;
+        
         setPanels(2, {
           request: [
             {
               method: "POST",
-              url: `${window.location.origin}/api/demo/token-exchange`,
-              copyText: buildCurlPostJson(`${window.location.origin}/api/demo/token-exchange`, { idToken: tokens.idToken }),
-              body: { idToken: tokens.idToken },
+              url: tokenUrl,
+              copyText: curlCommand,
+              body: Object.fromEntries(tokenExchangeBody),
             },
           ],
           response: "Waiting for token exchange response...",
           token: "No ID-JAG issued yet.",
         });
         setActiveTab(2, "token");
-        res = await postJson("/api/demo/token-exchange", { idToken: tokens.idToken });
-        if (res.ok && typeof res.data.access_token === "string") {
-          setTokens((t) => ({ ...t, idJag: res.data.access_token as string }));
+        
+        try {
+          const response = await fetch(tokenUrl, {
+            method: "POST",
+            headers: {
+              "Authorization": `Basic ${basicAuth}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: tokenExchangeBody.toString(),
+          });
+          
+          const text = await response.text();
+          const data = text ? JSON.parse(text) : {};
+          
+          res = {
+            step: "token-exchange",
+            ok: response.ok,
+            status: response.status,
+            data,
+          };
+          
+          if (res.ok && typeof res.data.access_token === "string") {
+            setTokens((t) => ({ ...t, idJag: res.data.access_token as string }));
+          }
+        } catch (error) {
+          res = {
+            step: "token-exchange",
+            ok: false,
+            status: 0,
+            data: { error: String(error) },
+          };
         }
+        
         setPanels(2, {
           response: serializePanel(res.data),
           token: res.ok && typeof res.data.access_token === "string"
@@ -941,21 +1112,68 @@ export default function HomePage() {
         });
         setActiveTab(2, "token");
       } else if (id === 3) {
+        // JWT-Bearer Token Exchange - direct call to Resource AS with Basic auth
+        const tokenUrl = `${publicConfig.resourceAsUrl}/oauth2/token`;
+        
+        // Construct Basic auth header for Resource AS
+        const basicAuth = Buffer.from(
+          `${publicConfig.resourceClientId}:${publicConfig.resourceClientSecret}`
+        ).toString("base64");
+        
+        // Build JWT-Bearer request body
+        const jwtBearerBody = new URLSearchParams({
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          assertion: tokens.idJag,
+        });
+        
+        const curlCommand = `curl '${tokenUrl}' \\
+  -H 'authorization: Basic ${basicAuth}' \\
+  -H 'content-type: application/x-www-form-urlencoded' \\
+  --data-raw '${jwtBearerBody.toString()}'`;
+        
         setPanels(3, {
           request: [
             {
               method: "POST",
-              url: `${window.location.origin}/api/demo/jwt-bearer`,
-              copyText: buildCurlPostJson(`${window.location.origin}/api/demo/jwt-bearer`, { idJag: tokens.idJag }),
-              body: { idJag: tokens.idJag },
+              url: tokenUrl,
+              copyText: curlCommand,
+              body: Object.fromEntries(jwtBearerBody),
             },
           ],
           response: "Waiting for access token response...",
           token: "No access token issued yet.",
         });
-        res = await postJson("/api/demo/jwt-bearer", { idJag: tokens.idJag });
-        if (res.ok && typeof res.data.access_token === "string") {
-          setTokens((t) => ({ ...t, accessToken: res.data.access_token as string }));
+        
+        try {
+          const response = await fetch(tokenUrl, {
+            method: "POST",
+            headers: {
+              "Authorization": `Basic ${basicAuth}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: jwtBearerBody.toString(),
+          });
+          
+          const text = await response.text();
+          const data = text ? JSON.parse(text) : {};
+          
+          res = {
+            step: "jwt-bearer",
+            ok: response.ok,
+            status: response.status,
+            data,
+          };
+          
+          if (res.ok && typeof res.data.access_token === "string") {
+            setTokens((t) => ({ ...t, accessToken: res.data.access_token as string }));
+          }
+        } catch (error) {
+          res = {
+            step: "jwt-bearer",
+            ok: false,
+            status: 0,
+            data: { error: String(error) },
+          };
         }
         setPanels(3, {
           response: serializePanel(res.data),
@@ -965,6 +1183,8 @@ export default function HomePage() {
         });
         setActiveTab(3, "token");
       } else {
+        const step4RestUrl = `${publicConfig.resourceServerUrl.replace(/\/$/, "")}${step4Endpoint}`;
+
         const step4Requests: RequestEntry[] = step4Mode === "mcp"
           ? [
               {
@@ -1002,14 +1222,13 @@ export default function HomePage() {
             ]
           : [
               {
-                method: "POST",
-                url: `${window.location.origin}/api/demo/resource-data`,
-                copyText: buildCurlPostJson(`${window.location.origin}/api/demo/resource-data`, {
-                  accessToken: tokens.accessToken,
-                  endpoint: step4Endpoint,
-                  mode: step4Mode,
-                }),
-                body: { accessToken: tokens.accessToken, endpoint: step4Endpoint, mode: step4Mode },
+                method: "GET",
+                url: step4RestUrl,
+                copyText: [
+                  `curl ${quoteCurl(step4RestUrl)}`,
+                  `-H ${quoteCurl(`Authorization: Bearer ${tokens.accessToken}`)}`,
+                  `-H ${quoteCurl("Accept: application/json")}`,
+                ].join(" \\\n+  "),
               },
             ];
 
@@ -1021,11 +1240,7 @@ export default function HomePage() {
         setActiveTab(4, "response");
         res = step4Mode === "mcp"
           ? await readViaMcpDirect(publicConfig.mcpUrl, tokens.accessToken, step4Endpoint)
-          : await postJson("/api/demo/resource-data", {
-              accessToken: tokens.accessToken,
-              endpoint: step4Endpoint,
-              mode: step4Mode,
-            });
+          : await readViaRestDirect(step4RestUrl, tokens.accessToken);
         setPanels(4, {
           response: serializePanel(res.data),
           token: tokens.accessToken,
@@ -1042,8 +1257,9 @@ export default function HomePage() {
     }
   }
 
-  function startOver() {
-    setEmail("");
+  async function startOver() {
+    const logoutUrl = `${publicConfig.idpUrl.replace(/\/$/, "")}/logout`;
+
     setSessionStarted(false);
     setTokens({ idToken: "", idJag: "", accessToken: "" });
     setStepStatus({ 1: "idle", 2: "idle", 3: "idle", 4: "idle" });
@@ -1052,6 +1268,30 @@ export default function HomePage() {
     setActiveTabs({ 1: "token", 2: "token", 3: "token", 4: "response" });
     setStep4Mode("rest");
     setStep4Endpoint("/api/todos");
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+
+    try {
+      await fetch(logoutUrl, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+      });
+    } catch {
+      // Local app reset already happened; ignore logout network issues.
+    }
+  }
+
+  function resetFlowForMode(nextMode: Step4Mode) {
+    setTokens({ idToken: "", idJag: "", accessToken: "" });
+    setStepStatus({ 1: "idle", 2: "idle", 3: "idle", 4: "idle" });
+    setStepResults({ 1: null, 2: null, 3: null, 4: null });
+    setStepPanels(buildInitialStepPanels());
+    setActiveTabs({ 1: "token", 2: "token", 3: "token", 4: "response" });
+    setStep4Mode(nextMode);
+    setStep4Endpoint(nextMode === "rest" ? "/api/todos" : "todo0://todos");
   }
 
   function isStepReady(id: StepId): boolean {
@@ -1100,8 +1340,9 @@ export default function HomePage() {
                 type="button"
                 className={`resource-mode-btn${step4Mode === "rest" ? " resource-mode-btn-active" : ""}`}
                 onClick={() => {
-                  setStep4Mode("rest");
-                  setStep4Endpoint("/api/todos");
+                  if (step4Mode !== "rest") {
+                    resetFlowForMode("rest");
+                  }
                 }}
               >
                 REST
@@ -1110,8 +1351,9 @@ export default function HomePage() {
                 type="button"
                 className={`resource-mode-btn${step4Mode === "mcp" ? " resource-mode-btn-active" : ""}`}
                 onClick={() => {
-                  setStep4Mode("mcp");
-                  setStep4Endpoint("todo0://todos");
+                  if (step4Mode !== "mcp") {
+                    resetFlowForMode("mcp");
+                  }
                 }}
               >
                 MCP
@@ -1149,9 +1391,18 @@ export default function HomePage() {
                 <span className="step-title">Start your session</span>
               </div>
               {sessionStarted ? (
-                <p className="session-started-text">
-                  ✓ Session started as <strong>{email}</strong>
-                </p>
+                <div className="session-active-row">
+                  <span className="session-started-text">✓ Session active</span>
+                  <span className="session-active-email">{email}</span>
+                  <button
+                    className="session-change-btn"
+                    onClick={() => {
+                      startOver();
+                    }}
+                  >
+                    Change
+                  </button>
+                </div>
               ) : (
                 <>
                   <p className="step-desc">
@@ -1241,7 +1492,7 @@ export default function HomePage() {
                   </button>
                   {isExpanded && <p className="why-text">{step.why}</p>}
 
-                  {step.id === 4 && ready && (
+                  {step.id === 4 && ready && status === "idle" && (
                     <div className="step4-endpoint-group">
                       <label className="step4-endpoint-label" htmlFor="step4-endpoint">
                         {step4Mode === "mcp" ? "MCP Resource URI" : "REST Endpoint"}
@@ -1301,7 +1552,7 @@ export default function HomePage() {
 
                   <div className="execute-row">
                     <button
-                      className={`execute-btn${status === "loading" ? " btn-loading" : ""}${status === "success" ? " btn-done" : ""}${status === "error" ? " btn-err" : ""}`}
+                      className={`execute-btn${ready && status === "idle" ? " btn-accessible" : ""}${status === "loading" ? " btn-loading" : ""}${status === "success" ? " btn-done" : ""}${status === "error" ? " btn-err" : ""}`}
                       disabled={!ready || status === "loading"}
                       onClick={() => void executeStep(step.id)}
                     >

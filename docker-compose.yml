@@ -80,6 +80,15 @@ services:
       NEXT_PUBLIC_IDP_URL: https://idp.xaa.darkedges.com
       NEXT_PUBLIC_APP_CLIENT_ID: xaa-client
       NEXT_PUBLIC_APP_URL: https://app.xaa.darkedges.com
+      NEXT_PUBLIC_RESOURCE_AS_URL: https://auth.xaa.darkedges.com
+      NEXT_PUBLIC_RESOURCE_SERVER_URL: https://api.xaa.darkedges.com
+      NEXT_PUBLIC_RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
+      NEXT_PUBLIC_RESOURCE_SERVER_ISSUER: https://api.xaa.darkedges.com
+      NEXT_PUBLIC_RESOURCE_CLIENT_ID: xaa-resource-client
+      NEXT_PUBLIC_IDP_CLIENT_ID: xaa-client
+      # ⚠️ SECURITY WARNING: Exposing secrets to browser is demo only
+      NEXT_PUBLIC_IDP_CLIENT_SECRET: secret
+      NEXT_PUBLIC_RESOURCE_CLIENT_SECRET: secret
       RESOURCE_CLIENT_ID: xaa-resource-client
       RESOURCE_CLIENT_SECRET: secret
       DEMO_USERNAME: alice
