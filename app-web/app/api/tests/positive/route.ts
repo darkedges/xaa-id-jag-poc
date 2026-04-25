@@ -8,10 +8,10 @@ const TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ALL_RESOURCE_SCOPES = "todos.read todos.completed.read todos.incomplete.read todos.stats.read";
 
 const REST_CASES = [
-    { name: "GET /api/todos", path: "/api/todos" },
-    { name: "GET /api/todos/completed", path: "/api/todos/completed" },
-    { name: "GET /api/todos/incomplete", path: "/api/todos/incomplete" },
-    { name: "GET /api/todos/stats", path: "/api/todos/stats" },
+    { name: "GET /api/v1/todos", path: "/api/v1/todos" },
+    { name: "GET /api/v1/todos/completed", path: "/api/v1/todos/completed" },
+    { name: "GET /api/v1/todos/incomplete", path: "/api/v1/todos/incomplete" },
+    { name: "GET /api/v1/todos/stats", path: "/api/v1/todos/stats" },
 ];
 
 const MCP_CASES = [

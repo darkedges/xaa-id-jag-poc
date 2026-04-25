@@ -60,8 +60,9 @@ public class TrustedIdpConfig {
                 if (parts.length < 2) {
                     throw new JwtException("Malformed JWT");
                 }
-                byte[] payloadBytes = java.util.Base64.getUrlDecoder()
-                        .decode(parts[1] + "==".substring(parts[1].length() % 3 == 0 ? 0 : 3 - parts[1].length() % 3));
+                String payloadPart = parts[1];
+                String paddedPayload = payloadPart + "=".repeat((4 - (payloadPart.length() % 4)) % 4);
+                byte[] payloadBytes = java.util.Base64.getUrlDecoder().decode(paddedPayload);
                 String payload = new String(payloadBytes, java.nio.charset.StandardCharsets.UTF_8);
                 // Simple JSON key extraction - no full JSON parse needed for a single field
                 int idx = payload.indexOf("\"iss\"");
