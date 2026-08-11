@@ -25,3 +25,6 @@ Thumbs.db
 # Helm
 helm/**/charts/
 helm/**/*.lock
+
+# Local-only docs (not for GitHub)
+docs/
