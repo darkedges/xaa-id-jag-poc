@@ -45,12 +45,26 @@ spec:
             - name: http
               containerPort: {{ $svc.containerPort }}
               protocol: TCP
-          {{- if $svc.env }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          {{- $env := include "xaa-id-jag.environment" (dict "root" $ "name" $name "service" $svc) | fromYaml }}
+          {{- if $env }}
           env:
-            {{- range $key, $value := $svc.env }}
+            {{- range $key, $value := $env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
+          {{- end }}
+          {{- with $svc.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $svc.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
           {{- end }}
           {{- if and (eq $name "resource-as") $.Values.persistence.resourceAsTrustRegistry.enabled }}
           volumeMounts:

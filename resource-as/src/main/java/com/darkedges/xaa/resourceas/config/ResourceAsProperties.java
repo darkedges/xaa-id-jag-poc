@@ -8,6 +8,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "resource-as")
 public class ResourceAsProperties {
 
+    private String defaultResource = "https://api.xaa.darkedges.com/";
+    private java.util.Set<String> allowedResources = java.util.Set.of(
+            "https://api.xaa.darkedges.com/", "https://mcp.xaa.darkedges.com/mcp");
+
+    public String getDefaultResource() { return defaultResource; }
+    public void setDefaultResource(String value) { defaultResource = value; }
+    public java.util.Set<String> getAllowedResources() { return allowedResources; }
+    public void setAllowedResources(java.util.Set<String> value) { allowedResources = value; }
+
     /** This server's issuer URI - embedded in the 'iss' of every issued access token. */
     private String issuer;
 

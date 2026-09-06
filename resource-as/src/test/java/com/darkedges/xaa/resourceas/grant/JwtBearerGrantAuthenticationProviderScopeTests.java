@@ -52,7 +52,42 @@ class JwtBearerGrantAuthenticationProviderScopeTests {
         assertThat(result.getAccessToken().getScopes()).isEmpty();
     }
 
+    @Test
+    void rejectsScopeNotRegisteredForClient() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authenticateWithScope("todos.write"))
+                .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+    }
+
+    @Test
+    void deduplicatesScopes() {
+        assertThat(authenticateWithScope("todos.read todos.read").getAccessToken().getScopes())
+                .containsExactly("todos.read");
+    }
+
+    @Test
+    void rejectsInvalidAssertionClaims() {
+        for (java.util.function.Consumer<Jwt.Builder> mutation : List.<java.util.function.Consumer<Jwt.Builder>>of(
+                b -> b.audience(List.of("https://wrong.example")),
+                b -> b.header("typ", "JWT"),
+                b -> b.claim("client_id", "another-client"),
+                b -> b.claim("resource", "https://wrong.example"),
+                b -> b.claims(c -> c.remove("exp")),
+                b -> b.claims(c -> c.remove("iat")),
+                b -> b.claims(c -> c.remove("sub")),
+                b -> b.claims(c -> c.remove("jti")),
+                b -> b.claim("authorization_details", List.of()),
+                b -> b.claim("cnf", java.util.Map.of("jkt", "unhandled")))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> authenticateWithScope("todos.read", mutation))
+                    .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+        }
+    }
+
     private OAuth2AccessTokenAuthenticationToken authenticateWithScope(String scopeClaim) {
+        return authenticateWithScope(scopeClaim, b -> {});
+    }
+
+    private OAuth2AccessTokenAuthenticationToken authenticateWithScope(String scopeClaim,
+            java.util.function.Consumer<Jwt.Builder> mutation) {
         JwtDecoder idpJwtDecoder = mock(JwtDecoder.class);
         JwtEncoder jwtEncoder = mock(JwtEncoder.class);
         ResourceAsProperties props = mock(ResourceAsProperties.class);
@@ -60,6 +95,10 @@ class JwtBearerGrantAuthenticationProviderScopeTests {
 
         RegisteredClient registeredClient = mock(RegisteredClient.class);
         when(registeredClient.getClientId()).thenReturn(CLIENT_ID);
+        when(registeredClient.getScopes()).thenReturn(Set.of("todos.read", "todos.completed.read", "todos.incomplete.read", "todos.stats.read"));
+        when(registeredClient.getAuthorizationGrantTypes()).thenReturn(Set.of(new org.springframework.security.oauth2.core.AuthorizationGrantType("urn:ietf:params:oauth:grant-type:jwt-bearer")));
+        when(props.getDefaultResource()).thenReturn("https://mcp.xaa.darkedges.com/mcp");
+        when(props.getAllowedResources()).thenReturn(Set.of("https://mcp.xaa.darkedges.com/mcp"));
 
         OAuth2ClientAuthenticationToken clientAuth = mock(OAuth2ClientAuthenticationToken.class);
         when(clientAuth.isAuthenticated()).thenReturn(true);
@@ -68,7 +107,7 @@ class JwtBearerGrantAuthenticationProviderScopeTests {
         when(props.getIssuer()).thenReturn(RESOURCE_AS_ISSUER);
         when(trustRegistry.isTrusted(TRUSTED_ISSUER)).thenReturn(true);
 
-        Jwt idJag = buildIdJag(scopeClaim);
+        Jwt idJag = buildIdJag(scopeClaim, mutation);
         when(idpJwtDecoder.decode("assertion-token")).thenReturn(idJag);
 
         Jwt accessJwt = Jwt.withTokenValue("access-token")
@@ -86,12 +125,14 @@ class JwtBearerGrantAuthenticationProviderScopeTests {
         return (OAuth2AccessTokenAuthenticationToken) provider.authenticate(grantToken);
     }
 
-    private Jwt buildIdJag(String scopeClaim) {
+    private Jwt buildIdJag(String scopeClaim, java.util.function.Consumer<Jwt.Builder> mutation) {
         Jwt.Builder builder = Jwt.withTokenValue("id-jag-token")
                 .header("alg", "RS256")
                 .header("typ", "oauth-id-jag+jwt")
                 .issuer(TRUSTED_ISSUER)
                 .subject("customer1:alice@example.com")
+                .issuedAt(java.time.Instant.now())
+                .expiresAt(java.time.Instant.now().plusSeconds(300))
                 .audience(List.of(RESOURCE_AS_ISSUER))
                 .claim("client_id", CLIENT_ID)
                 .claim("jti", UUID.randomUUID().toString());
@@ -100,6 +141,7 @@ class JwtBearerGrantAuthenticationProviderScopeTests {
             builder.claim("scope", scopeClaim);
         }
 
+        mutation.accept(builder);
         return builder.build();
     }
 }

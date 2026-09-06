@@ -24,9 +24,10 @@ spec:
             pathType: {{ .pathType }}
             backend:
               service:
-                name: {{ include "xaa-id-jag.serviceName" (dict "root" $ "name" .service) }}
+                {{- $useKong := and $.Values.kong.enabled (eq .service "mcp-app") }}
+                name: {{ include "xaa-id-jag.serviceName" (dict "root" $ "name" (ternary "kong" .service $useKong)) }}
                 port:
-                  number: {{ .port }}
+                  number: {{ ternary $.Values.kong.servicePort .port $useKong }}
           {{- end }}
     {{- end }}
   {{- with .Values.ingress.tls }}

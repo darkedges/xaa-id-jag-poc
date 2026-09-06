@@ -1,0 +1,44 @@
+# Docker Compose 2.24.4+ required for !reset.
+# Run with: docker compose -f docker-compose.yml -f compose.kong.yml up --build
+services:
+  nginx:
+    profiles: [legacy-nginx]
+  idp-server:
+    ports: !override ["127.0.0.1:19000:9000"]
+  resource-as:
+    ports: !override ["127.0.0.1:19001:9001"]
+  kong:
+    image: kong:3.9.1
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_ADMIN_LISTEN: "off"
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      # Docker changes container IPs on rebuild; avoid retaining its long DNS TTL.
+      KONG_DNS_VALID_TTL: "5"
+    ports:
+      - "127.0.0.1:18000:8000"
+    volumes:
+      - ./kong/kong.yml:/kong/kong.yml:ro
+    networks: [xaa-net]
+    depends_on: [mcp-app]
+  resource-server:
+    ports: !reset []
+    environment:
+      RESOURCE_SERVER_AUDIENCE: https://mcp.xaa.darkedges.com/mcp
+      RESOURCE_AS_DEFAULT_JWKS_URI: http://resource-as:9001/oauth2/jwks
+  mcp-app:
+    ports: !reset []
+    environment:
+      MCP_RESOURCE: https://mcp.xaa.darkedges.com/mcp
+      RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
+      RESOURCE_AS_JWKS_URI: http://resource-as:9001/oauth2/jwks
+      CORS_ALLOW_ORIGINS: http://localhost:19003,https://app.xaa.darkedges.com
+  app-web:
+    ports: !override ["127.0.0.1:19003:3000"]
+    environment:
+      MCP_URL: http://kong:8000
+      NEXT_PUBLIC_MCP_URL: http://localhost:18000/mcp
+      NEXT_PUBLIC_APP_URL: http://localhost:19003
+      NEXT_PUBLIC_IDP_URL: http://localhost:19000
+      NEXT_PUBLIC_RESOURCE_AS_URL: http://localhost:19001

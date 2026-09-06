@@ -27,7 +27,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+
 
 /**
  * Processes {@link JwtBearerGrantAuthenticationToken} requests.
@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *       <li>{@code iss} = trusted IDP issuer</li>
  *       <li>{@code aud} contains this server's issuer URI</li>
  *       <li>{@code client_id} = authenticated client's client_id</li>
- *       <li>{@code jti} not previously seen (replay protection)</li>
+ *       <li>{@code jti}, {@code sub}, {@code exp}, {@code iat} present and valid</li>
  *     </ul>
  *   </li>
  *   <li>Issues a standard OAuth 2.0 Bearer access token signed with this server's own key</li>
@@ -56,8 +56,6 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
     private final ResourceAsProperties props;
     private final TrustRegistry trustRegistry;
 
-    /** In-memory JTI store for replay detection (PoC only - not suitable for production). */
-    private final Set<String> usedJtis = ConcurrentHashMap.newKeySet();
 
     public JwtBearerGrantAuthenticationProvider(
             JwtDecoder idpJwtDecoder,
@@ -81,7 +79,11 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_CLIENT);
         }
         RegisteredClient registeredClient = clientAuth.getRegisteredClient();
-        assert registeredClient != null;
+        if (registeredClient == null || !registeredClient.getAuthorizationGrantTypes().contains(
+                new org.springframework.security.oauth2.core.AuthorizationGrantType(
+                        "urn:ietf:params:oauth:grant-type:jwt-bearer"))) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT);
+        }
 
         // 2. Decode assertion - validates signature against IDP's JWKS and checks exp/nbf
         Jwt idJag;
@@ -125,12 +127,30 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
                             + registeredClient.getClientId() + "'", null));
         }
 
-        // 7. JTI replay detection
+        // Draft-04 permits reuse of an unexpired ID-JAG by the bound client.
         String jti = idJag.getId();
-        if (!StringUtils.hasText(jti) || !usedJtis.add(jti)) {
+        Instant now = Instant.now();
+        if (!StringUtils.hasText(jti) || !StringUtils.hasText(idJag.getSubject())
+                || idJag.getIssuedAt() == null || idJag.getExpiresAt() == null
+                || idJag.getIssuedAt().isAfter(now.plusSeconds(60))
+                || !idJag.getExpiresAt().isAfter(now)
+                || !idJag.getExpiresAt().isAfter(idJag.getIssuedAt())) {
             throw new OAuth2AuthenticationException(new OAuth2Error(
                     OAuth2ErrorCodes.INVALID_GRANT,
-                    "ID-JAG jti has already been used or is missing", null));
+                    "Missing or invalid required ID-JAG claims", null));
+        }
+
+        // This PoC supports a single resource and scope-based authorization only.
+        // Fail closed for unsupported structured authorization instead of ignoring it.
+        if (idJag.hasClaim("authorization_details") || idJag.hasClaim("cnf")) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+        }
+        Object resourceClaim = idJag.getClaims().get("resource");
+        String resource = resourceClaim == null ? props.getDefaultResource()
+                : resourceClaim instanceof String value ? value : null;
+        if (resource == null || !props.getAllowedResources().contains(resource)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    "invalid_target", "Unsupported resource", null));
         }
 
         // 8. Extract identity information from the ID-JAG
@@ -138,20 +158,23 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
         String email = idJag.getClaimAsString("email");
         String scopeStr = idJag.getClaimAsString("scope");
         Set<String> scopes = StringUtils.hasText(scopeStr)
-                ? Set.of(scopeStr.split("\\s+"))
+                ? new java.util.LinkedHashSet<>(List.of(scopeStr.trim().split("\\s+")))
                 : Collections.emptySet();
+        if (!registeredClient.getScopes().containsAll(scopes)) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_SCOPE);
+        }
+        scopeStr = String.join(" ", scopes);
 
         // 9. Issue a standard access token signed with this server's own key
-        Instant now = Instant.now();
-        Instant expiresAt = now.plusSeconds(86400); // 24 h access token
+        Instant expiresAt = now.plusSeconds(300);
 
-        JwsHeader jwsHeader = JwsHeader.with(SignatureAlgorithm.RS256).build();
+        JwsHeader jwsHeader = JwsHeader.with(SignatureAlgorithm.RS256).type("at+jwt").build();
 
         JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
                 .id(UUID.randomUUID().toString())
                 .issuer(props.getIssuer())                             // iss = Resource AS
                 .subject(sub)                                          // sub = user from ID-JAG
-                .audience(List.of("http://api.xaa.darkedges.com:9002")) // aud = Resource Server
+                .audience(List.of(resource))
                 .issuedAt(now)
                 .expiresAt(expiresAt)
                 .claim("scope", StringUtils.hasText(scopeStr) ? scopeStr : "");
@@ -171,7 +194,7 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
                 scopes);
 
         return new OAuth2AccessTokenAuthenticationToken(
-                registeredClient, clientPrincipal, accessToken);
+                registeredClient, clientPrincipal, accessToken, null, java.util.Map.of("resource", resource));
     }
 
     @Override

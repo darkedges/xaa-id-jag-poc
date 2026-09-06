@@ -96,9 +96,6 @@ services:
       NEXT_PUBLIC_RESOURCE_SCOPE_STATS: todos.stats.read
       NEXT_PUBLIC_RESOURCE_CLIENT_ID: xaa-resource-client
       NEXT_PUBLIC_IDP_CLIENT_ID: xaa-client
-      # ⚠️ SECURITY WARNING: Exposing secrets to browser is demo only
-      NEXT_PUBLIC_IDP_CLIENT_SECRET: secret
-      NEXT_PUBLIC_RESOURCE_CLIENT_SECRET: secret
       RESOURCE_CLIENT_ID: xaa-resource-client
       RESOURCE_CLIENT_SECRET: secret
       DEMO_USERNAME: alice
@@ -123,8 +120,6 @@ services:
     environment:
       RESOURCE_SERVER_URL: http://api.xaa.darkedges.com:9002
       RESOURCE_AS_URL: http://auth.xaa.darkedges.com:9001
-      RESOURCE_CLIENT_ID: xaa-resource-client
-      RESOURCE_CLIENT_SECRET: secret
       CORS_ALLOW_ORIGINS: https://app.xaa.darkedges.com,https://app.resource.xaa.dev,https://xaa.dev,https://www.xaa.dev,http://localhost:3000,http://localhost:3001
     depends_on:
       - resource-as

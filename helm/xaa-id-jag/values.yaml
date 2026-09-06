@@ -24,6 +24,27 @@ persistence:
     size: 1Gi
     mountPath: /data/trust-registry
 
+# Canonical identifiers must match the IdP and Resource AS policy.
+identity:
+  idpIssuer: https://idp.xaa.darkedges.com
+  resourceAsIssuer: https://auth.xaa.darkedges.com
+  mcpResource: https://mcp.xaa.darkedges.com/mcp
+  appUrl: https://app.xaa.darkedges.com
+
+kong:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: kong
+    tag: "3.9.1"
+    pullPolicy: IfNotPresent
+  servicePort: 8000
+  resources: {}
+
+# Requires a NetworkPolicy-capable CNI. Restricts MCP to Kong and the API to MCP.
+networkPolicy:
+  enabled: true
+
 services:
   idp-server:
     replicaCount: 1
@@ -53,9 +74,7 @@ services:
       - -jar
       - /app/app.jar
     args: []
-    env:
-      RESOURCE_AS_TRUSTED_IDP_JWKS_URI: http://xaa-id-jag-idp-server:9000/oauth2/jwks
-      RESOURCE_AS_TRUST_STORE_FILE: /data/trust-registry/trust-registry.json
+    env: {}
 
   resource-server:
     replicaCount: 1
@@ -70,8 +89,7 @@ services:
       - -jar
       - /app/app.jar
     args: []
-    env:
-      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://xaa-id-jag-resource-as:9001/oauth2/jwks
+    env: {}
 
   app-web:
     replicaCount: 1
@@ -84,17 +102,8 @@ services:
     command: []
     args: []
     env:
-      IDP_URL: http://xaa-id-jag-idp-server:9000
-      RESOURCE_AS_URL: http://xaa-id-jag-resource-as:9001
-      RESOURCE_SERVER_URL: http://xaa-id-jag-resource-server:9002
-      MCP_URL: http://xaa-id-jag-mcp-app:3004
-      RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
-      RESOURCE_SERVER_ISSUER: https://api.xaa.darkedges.com
       IDP_CLIENT_ID: xaa-client
-      IDP_CLIENT_SECRET: secret
-      NEXT_PUBLIC_IDP_URL: https://idp.xaa.darkedges.com
       NEXT_PUBLIC_APP_CLIENT_ID: xaa-client
-      NEXT_PUBLIC_APP_URL: https://app.xaa.darkedges.com
       NEXT_PUBLIC_IDP_AUTH_SCOPES: openid profile email
       NEXT_PUBLIC_RESOURCE_SCOPES: todos.read todos.completed.read todos.incomplete.read todos.stats.read
       NEXT_PUBLIC_RESOURCE_SCOPE_TODOS: todos.read todos.completed.read todos.incomplete.read todos.stats.read
@@ -102,7 +111,6 @@ services:
       NEXT_PUBLIC_RESOURCE_SCOPE_INCOMPLETE: todos.incomplete.read
       NEXT_PUBLIC_RESOURCE_SCOPE_STATS: todos.stats.read
       RESOURCE_CLIENT_ID: xaa-resource-client
-      RESOURCE_CLIENT_SECRET: secret
       DEMO_USERNAME: alice
       DEMO_PASSWORD: password
 
@@ -116,17 +124,14 @@ services:
     servicePort: 3004
     command: []
     args: []
-    env:
-      RESOURCE_SERVER_URL: http://xaa-id-jag-resource-server:9002
-      RESOURCE_AS_URL: http://xaa-id-jag-resource-as:9001
-      RESOURCE_CLIENT_ID: xaa-resource-client
-      RESOURCE_CLIENT_SECRET: secret
-      CORS_ALLOW_ORIGINS: https://app.xaa.darkedges.com,https://app.resource.xaa.dev,https://xaa.dev,https://www.xaa.dev,http://localhost:3000,http://localhost:3001
+    env: {}
 
 ingress:
   enabled: true
   className: nginx
-  annotations: {}
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
   tls: []
   # Hosts with multiple paths - consolidated to avoid duplicate host rules
   hostRules:
@@ -144,11 +149,6 @@ ingress:
         port: 9001
         path: /oauth2/token
         pathType: Exact
-    api.xaa.darkedges.com:
-      - service: resource-server
-        port: 9002
-        path: /
-        pathType: Prefix
     app.xaa.darkedges.com:
       - service: app-web
         port: 3000
@@ -159,11 +159,15 @@ ingress:
         port: 3004
         path: /mcp
         pathType: Prefix
+      - service: mcp-app
+        port: 3004
+        path: /.well-known/oauth-protected-resource
+        pathType: Prefix
 
 # Dedicated ingress rule for REST API rewrite:
 # https://api.xaa.darkedges.com/api/todos -> resource-server /api/v1/todos
 ingressApiTodosRewrite:
-  enabled: true
+  enabled: false
   className: nginx
   host: api.xaa.darkedges.com
   service: resource-server

@@ -4,6 +4,11 @@ A proof-of-concept implementation of the Identity Assertion JWT Authorization Gr
 
 ## Overview
 
+For the Kong OSS MCP deployment, see [Kong setup and verification](kong/README.md).
+It adds a DB-less Kong gateway with JWT validation in the MCP application, explicit
+resource/scope policy, and a private backend. Run it using `compose.kong.yml` together
+with the base Compose file.
+
 The flow allows a client application to exchange an ID Token issued by a trusted Identity Provider (IDP) for an access token scoped to a downstream Resource Authorization Server, which in turn issues a token accepted by the Resource Server. The web application provides a step-by-step walkthrough of this exchange.
 
 ### Grant Flow Summary

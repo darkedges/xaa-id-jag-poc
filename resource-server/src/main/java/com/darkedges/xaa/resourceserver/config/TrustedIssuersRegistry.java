@@ -52,7 +52,8 @@ public class TrustedIssuersRegistry implements JwtDecoder {
         addIssuer(DEFAULT_ISSUER, this.defaultJwksUri);
     }
 
-    @PostConstruct
+    // Legacy administration view only. Resource access uses the configured AS decoder.
+    // Do not import assertion trust or contact federation endpoints on startup.
     public void loadTrustedIssuers() {
         reloadTrustedIssuers();
     }

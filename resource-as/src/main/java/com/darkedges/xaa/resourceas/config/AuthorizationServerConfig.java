@@ -93,12 +93,15 @@ public class AuthorizationServerConfig {
                 .clientId("xaa-resource-client")
                 .clientSecret("{noop}secret")
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(new AuthorizationGrantType(
                         "urn:ietf:params:oauth:grant-type:jwt-bearer"))
                 .scope("openid")
                 .scope("profile")
                 .scope("email")
+                .scope("todos.read")
+                .scope("todos.completed.read")
+                .scope("todos.incomplete.read")
+                .scope("todos.stats.read")
                 .build();
 
         return new InMemoryRegisteredClientRepository(resourceClient);
