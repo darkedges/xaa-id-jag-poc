@@ -11,7 +11,10 @@ type TrustEntry = {
 export default function AdminTrustPage() {
     const [baseUrl, setBaseUrl] = useState<string | null>(null);
     const [entries, setEntries] = useState<TrustEntry[]>([]);
-    const [loading, setLoading] = useState(true);
+    // Kept in memory only: a reload asks for it again.
+    const [token, setToken] = useState("");
+    const [signedIn, setSignedIn] = useState(false);
+    const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const [newTrustUrl, setNewTrustUrl] = useState("");
@@ -29,21 +32,24 @@ export default function AdminTrustPage() {
     }, []);
 
     async function load() {
-        if (!baseUrl) return;
+        if (!baseUrl || !token) return;
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch(`${baseUrl}/admin/trust`);
+            const res = await fetch(`${baseUrl}/admin/trust`, { headers: { Authorization: `Bearer ${token.trim()}` } });
+            if (res.status === 401) {
+                setSignedIn(false);
+                throw new Error("That administrator token was not accepted.");
+            }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             setEntries(await res.json());
+            setSignedIn(true);
         } catch (e) {
             setError(String(e));
         } finally {
             setLoading(false);
         }
     }
-
-    useEffect(() => { if (baseUrl) load(); }, [baseUrl]);
 
     async function handleAdd(e: React.FormEvent) {
         e.preventDefault();
@@ -53,7 +59,7 @@ export default function AdminTrustPage() {
         try {
             const res = await fetch(`${baseUrl}/admin/trust`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token.trim()}` },
                 body: JSON.stringify({ trustUrl: newTrustUrl.trim() }),
             });
             const data = await res.json();
@@ -77,7 +83,7 @@ export default function AdminTrustPage() {
         try {
             const res = await fetch(
                 `${baseUrl}/admin/trust?issuer=${encodeURIComponent(issuer)}`,
-                { method: "DELETE" }
+                { method: "DELETE", headers: { Authorization: `Bearer ${token.trim()}` } }
             );
             if (!res.ok) {
                 const d = await res.json();
@@ -107,6 +113,21 @@ export default function AdminTrustPage() {
                     Changes take effect immediately without restarting.
                 </p>
 
+                {!signedIn && (
+                    <form style={card} onSubmit={e => { e.preventDefault(); load(); }}>
+                        <div style={fieldRow}>
+                            <label style={label} htmlFor="admin-token">Administrator token</label>
+                            <input id="admin-token" type="password" required autoComplete="off" value={token}
+                                onChange={e => setToken(e.target.value)} style={input} />
+                        </div>
+                        <button type="submit" disabled={loading || !baseUrl} style={{ ...btnPrimary, marginTop: 12 }}>
+                            {loading ? "Checking…" : "Open"}
+                        </button>
+                        {error && <p role="alert" style={{ color: "#dc2626", marginTop: 12 }}>{error}</p>}
+                    </form>
+                )}
+
+                {signedIn && (<>
                 {/* Add form */}
                 <div style={card}>
                     <h2 style={sectionTitle}>Add Trusted Authorization Server</h2>
@@ -189,6 +210,7 @@ export default function AdminTrustPage() {
                         </table>
                     )}
                 </div>
+                </>)}
             </div>
         </div>
     );

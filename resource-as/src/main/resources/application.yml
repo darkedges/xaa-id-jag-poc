@@ -16,6 +16,8 @@ resource-as:
   trusted-idp-issuer: https://idp.xaa.darkedges.com
   # IDP JWKS endpoint - internal Docker URL so key fetching stays on the container network
   trusted-idp-jwks-uri: http://idp.xaa.darkedges.com:9000/oauth2/jwks
+  # Needed on every /admin/** call. At least 32 characters; without it nobody can use them.
+  trust-admin-token: ${TRUST_ADMIN_TOKEN:}
   # Persist dynamic trust entries so they survive restarts/pod replacements.
   trust-store-file: ${RESOURCE_AS_TRUST_STORE_FILE:/data/trust-registry/trust-registry.json}
 

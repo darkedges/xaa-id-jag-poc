@@ -4,6 +4,8 @@ server:
 
 # Resource AS configuration for trust registry persistence
 resource-as:
+  # Lets this server read the trust list. Without it only the Resource AS's own tokens are accepted.
+  trust-admin-token: ${TRUST_ADMIN_TOKEN:}
   base-url: ${RESOURCE_AS_BASE_URL:${RESOURCE_AS_URL:https://auth.xaa.darkedges.com}}
   default-jwks-uri: ${RESOURCE_AS_DEFAULT_JWKS_URI:${RESOURCE_AS_URL:http://xaa-id-jag-resource-as:9001}/oauth2/jwks}
 
