@@ -39,6 +39,8 @@ import java.util.UUID;
 @Configuration
 public class AuthorizationServerConfig {
 
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(AuthorizationServerConfig.class);
+
     @Bean
     @Order(1)
     public SecurityFilterChain authorizationServerSecurityFilterChain(
@@ -81,30 +83,24 @@ public class AuthorizationServerConfig {
     }
 
     /**
-     * Registered client at the Resource AS.
-     * <p>
-     * {@code xaa-resource-client}: the application that presents the ID-JAG in exchange for an
-     * access token. Its {@code client_id} here must match the {@code client_id} claim in the
-     * ID-JAG (set by the IDP via the audience→client_id mapping).
+     * The clients of {@code resource-as.clients}. Each presents ID-JAGs whose {@code client_id} is its own (the identity provider
+     * puts it there). What a client may use is checked when it redeems one, in {@link JwtBearerGrantAuthenticationProvider}.
      */
     @Bean
-    public RegisteredClientRepository registeredClientRepository() {
-        RegisteredClient resourceClient = RegisteredClient.withId(UUID.randomUUID().toString())
-                .clientId("xaa-resource-client")
-                .clientSecret("{noop}secret")
+    public RegisteredClientRepository registeredClientRepository(ResourceAsProperties props) {
+        List<RegisteredClient> clients = props.getClients().stream().filter(client -> {
+            if (!client.usable()) {
+                logger.info("Client {} has no secret, identity provider or resources, and is not registered", client.clientId());
+            }
+            return client.usable();
+        }).map(client -> RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId(client.clientId())
+                .clientSecret("{noop}" + client.clientSecret())
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                .authorizationGrantType(new AuthorizationGrantType(
-                        "urn:ietf:params:oauth:grant-type:jwt-bearer"))
-                .scope("openid")
-                .scope("profile")
-                .scope("email")
-                .scope("todos.read")
-                .scope("todos.completed.read")
-                .scope("todos.incomplete.read")
-                .scope("todos.stats.read")
-                .build();
-
-        return new InMemoryRegisteredClientRepository(resourceClient);
+                .authorizationGrantType(new AuthorizationGrantType("urn:ietf:params:oauth:grant-type:jwt-bearer"))
+                .scopes(scopes -> client.resources().forEach(resource -> scopes.addAll(resource.scopes())))
+                .build()).toList();
+        return new InMemoryRegisteredClientRepository(clients);
     }
 
     @Bean

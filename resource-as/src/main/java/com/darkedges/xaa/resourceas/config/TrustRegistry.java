@@ -66,11 +66,13 @@ public class TrustRegistry {
 
         // Seed the default IDP from application.yml (only adds if not already present;
         // addEntry also persists the merged state so the seed is preserved going forward).
-        if (props.getTrustedIdpIssuer() != null && props.getTrustedIdpJwksUri() != null) {
-            String seedIssuer = props.getTrustedIdpIssuer();
-            if (!entries.containsKey(seedIssuer)) {
-                addEntry(seedIssuer, props.getTrustedIdpJwksUri());
-            }
+        seed(props.getTrustedIdpIssuer(), props.getTrustedIdpJwksUri());
+        seed(props.getAcmeIdpIssuer(), props.getAcmeIdpJwksUri());
+    }
+
+    private void seed(String issuer, String jwksUri) {
+        if (issuer != null && !issuer.isBlank() && jwksUri != null && !jwksUri.isBlank() && !entries.containsKey(issuer)) {
+            addEntry(issuer, jwksUri);
         }
     }
 

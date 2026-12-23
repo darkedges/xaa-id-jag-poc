@@ -18,6 +18,33 @@ resource-as:
   trusted-idp-jwks-uri: http://idp.xaa.darkedges.com:9000/oauth2/jwks
   # Needed on every /admin/** call. At least 32 characters; without it nobody can use them.
   trust-admin-token: ${TRUST_ADMIN_TOKEN:}
+  # The identity provider Acme's customers use, such as an AuthStack environment. Trusted from the start when it is set.
+  acme-idp-issuer: ${ACME_IDP_ISSUER:}
+  acme-idp-jwks-uri: ${ACME_IDP_JWKS_URI:}
+  # Who may use what. A client with no secret, or an empty issuer, is not registered.
+  clients:
+    # The step by step demo. It names no issuer, so any identity provider on the trust list may be tried with it.
+    - client-id: xaa-resource-client
+      client-secret: ${RESOURCE_CLIENT_SECRET:secret}
+      resources:
+        - uri: https://api.xaa.darkedges.com/
+          scopes: [todos.read, todos.completed.read, todos.incomplete.read, todos.stats.read]
+        - uri: https://mcp.xaa.darkedges.com/mcp
+          scopes: [todos.read, todos.completed.read, todos.incomplete.read, todos.stats.read]
+    - client-id: finance-tools-gateway
+      client-secret: ${FINANCE_TOOLS_GATEWAY_SECRET:}
+      issuer: ${ACME_IDP_ISSUER:}
+      resources:
+        - uri: ${ACME_CRM_RESOURCE:https://mcp.xaa.darkedges.com/crm/mcp}
+          scopes: [crm.read]
+        - uri: ${ACME_TICKETS_RESOURCE:https://mcp.xaa.darkedges.com/tickets/mcp}
+          scopes: [tickets.read, tickets.write]
+    - client-id: invoice-review-agent
+      client-secret: ${INVOICE_REVIEW_AGENT_SECRET:}
+      issuer: ${ACME_IDP_ISSUER:}
+      resources:
+        - uri: ${ACME_SERVICES_RESOURCE:https://mcp.xaa.darkedges.com/services/mcp}
+          scopes: [services.read]
   # Persist dynamic trust entries so they survive restarts/pod replacements.
   trust-store-file: ${RESOURCE_AS_TRUST_STORE_FILE:/data/trust-registry/trust-registry.json}
 

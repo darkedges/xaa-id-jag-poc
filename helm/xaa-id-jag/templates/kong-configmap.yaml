@@ -18,4 +18,17 @@ data:
             strip_path: false
             request_buffering: false
             response_buffering: false
+      {{- range $name, $svc := .Values.services }}
+      {{- if hasPrefix "acme-" $name }}
+      {{- $path := printf "/%s/mcp" (trimPrefix "acme-" $name) }}
+      - name: {{ $name }}
+        url: http://{{ include "xaa-id-jag.serviceName" (dict "root" $ "name" $name) }}:{{ $svc.servicePort }}
+        routes:
+          - name: {{ $name }}
+            paths: [{{ $path | quote }}, {{ printf "/.well-known/oauth-protected-resource%s" $path | quote }}]
+            strip_path: false
+            request_buffering: false
+            response_buffering: false
+      {{- end }}
+      {{- end }}
 {{- end }}

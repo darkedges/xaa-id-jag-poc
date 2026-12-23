@@ -38,7 +38,7 @@ The Spring backend is a private implementation of the **same MCP resource** in t
 
 Resource access does not derive trust from the list of accepted IdPs. That list belongs to the Resource AS alone, and changing it needs the trust administrator token.
 
-The grant implementation has an explicit single demo client policy and allows the four todo scopes. Resource AS resources are configured through `resource-as.allowed-resources` and `resource-as.default-resource`; the IdP's demo allowlist must agree. Tokens last five minutes. An unexpired ID-JAG may be redeemed again by its authenticated bound client. Unsupported rich authorization and sender-constrained assertions fail closed at the Resource AS.
+The grant implementation has an explicit single demo client policy and allows the four todo scopes. What each client may use is the list `resource-as.clients`; the IdP's demo allowlist must agree. Tokens last five minutes. An unexpired ID-JAG may be redeemed again by its authenticated bound client. Unsupported rich authorization and sender-constrained assertions fail closed at the Resource AS.
 
 ## Verify
 

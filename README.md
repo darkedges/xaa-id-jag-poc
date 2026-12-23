@@ -160,7 +160,30 @@ one the pages are closed to everybody. The Resource Server and the MCP server ac
 | IDP client      | `xaa-client` / `secret`          |
 | Resource client | `xaa-resource-client` / `secret` |
 
-These are development defaults. Override via environment variables before deploying to any shared environment.
+These client secrets are for Docker Compose only. `make deploy` makes random ones in the Kubernetes secret `xaa-client-secrets`.
+
+## Acme
+
+A second company, to show one organisation's agents using another's tools. It has three MCP servers behind Kong:
+
+| Server | Address | Tools | Scopes |
+| --- | --- | --- | --- |
+| Acme CRM | `/crm/mcp` | `find_customers`, `get_customer` | `crm.read` |
+| Acme Tickets | `/tickets/mcp` | `list_tickets`, `get_ticket`, `create_ticket`, `add_comment` | `tickets.read`, `tickets.write` |
+| Internal Services | `/services/mcp` | `lookup_supplier` | `services.read` |
+
+Who may use what is the list `resource-as.clients` in `resource-as/src/main/resources/application.yml`. Each client has its own secret, its own
+servers and scopes, and one identity provider whose ID-JAGs it may bring. `finance-tools-gateway` may use the CRM and Tickets,
+`invoice-review-agent` only Internal Services. The ID-JAG's `client_id` must be the client that redeems it. When the ID-JAG has an `act` claim it is
+passed on, so a ticket says who opened it and which agent did it for them.
+
+The identity provider is set in `local.mk`, which is not committed. Until then nobody can use these servers:
+
+```make
+ACME_IDP_ISSUER := https://authstack.example/<environment id>/as
+```
+
+`make copy-client-secret KEY=FINANCE_TOOLS_GATEWAY_SECRET` puts a client's secret on the clipboard. The data is made up, and is lost at a restart.
 
 ## MCP Resource URI (Step 4)
 

@@ -14,16 +14,22 @@ function Reject-Match([string] $text, [string] $pattern) {
 }
 
 $default = Render @()
-if ([regex]::Matches($default, '(?m)^kind: Deployment$').Count -ne 6) { throw 'Expected six deployments' }
-if ([regex]::Matches($default, '(?m)^kind: NetworkPolicy$').Count -ne 2) { throw 'Expected two backend policies' }
-Reject-Match $default 'NEXT_PUBLIC_\w*SECRET|RESOURCE_CLIENT_SECRET|IDP_CLIENT_SECRET'
+if ([regex]::Matches($default, '(?m)^kind: Deployment$').Count -ne 9) { throw 'Expected nine deployments' }
+if ([regex]::Matches($default, '(?m)^kind: NetworkPolicy$').Count -ne 5) { throw 'Expected five backend policies' }
+Reject-Match $default 'NEXT_PUBLIC_\w*SECRET'
+Reject-Match $default '- name: \w+_SECRET\s+value:'
+if ([regex]::Matches($default, '- name: FINANCE_TOOLS_GATEWAY_SECRET').Count -ne 1) { throw "Only the Resource AS may hold Acme's client secrets" }
+Require-Match $default 'value: "https://mcp.xaa.darkedges.com/tickets/mcp"'
+Require-Match $default 'paths: \["/crm/mcp", "/.well-known/oauth-protected-resource/crm/mcp"\]'
+Reject-Match (Render @('--set', 'clientSecrets.existingSecret=')) '- name: \w+_SECRET'
+Require-Match (Render @('--set', 'identity.acmeIdpIssuer=https://idp.example/as')) 'value: "https://idp.example/as/jwks"'
 if ([regex]::Matches($default, 'TRUST_ADMIN_TOKEN').Count -ne 1) { throw 'Only the Resource AS may hold the trust token' }
 Require-Match $default 'path: /status/ready'
 
 $ingress = Render @('--show-only', 'templates/ingress.yaml')
 Require-Match $ingress 'name: xaa-id-jag-kong'
 Require-Match $ingress 'path: /.well-known/oauth-protected-resource'
-Reject-Match $ingress 'name: xaa-id-jag-(mcp-app|resource-server)'
+Reject-Match $ingress 'name: xaa-id-jag-(mcp-app|resource-server|acme-\w+)'
 
 $custom = Render @('--set', 'fullnameOverride=custom', '--set', 'namespace.name=isolated',
     '--set', 'services.resource-as.servicePort=9443', '--set', 'kong.servicePort=8080',

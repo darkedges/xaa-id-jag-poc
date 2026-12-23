@@ -69,17 +69,7 @@ The web app receives token-endpoint credentials only server-side. MCP receives n
 - `persistence.resourceAsTrustRegistry`: existing claim, mount path and storage settings. The generated trust-store path follows the mount path.
 - `namespace.name`: set this to the namespace passed to Helm. Existing naming behavior is preserved; use distinct `fullnameOverride` values for multiple installations in one namespace.
 
-Example Secret reference for server-side web credentials:
-
-```yaml
-services:
-  app-web:
-    envFrom:
-      - secretRef:
-          name: xaa-client-credentials
-```
-
-The Secret may provide `IDP_CLIENT_SECRET` and `RESOURCE_CLIENT_SECRET`, matching the registered clients. Those server registrations currently use demo credentials; changing this Secret alone does not rotate them. Explicit `env` takes precedence over `envFrom`.
+Client secrets come from the Secret named in `clientSecrets.existingSecret`, which `make secrets` makes. Each service gets only the keys it needs: `IDP_CLIENT_SECRET`, `RESOURCE_CLIENT_SECRET`, `FINANCE_TOOLS_GATEWAY_SECRET` and `INVOICE_REVIEW_AGENT_SECRET`. A service that needs one does not start without it. Restart the services after changing a value.
 
 Private image pulls support `imagePullSecrets`, or `registrySecret.create: true` with `--set-file registrySecret.dockerconfigjson=/path/to/config.json` (raw JSON, not base64).
 

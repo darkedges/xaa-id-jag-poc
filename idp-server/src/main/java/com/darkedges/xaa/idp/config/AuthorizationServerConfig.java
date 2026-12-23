@@ -124,10 +124,10 @@ public class AuthorizationServerConfig {
      * {@code token-exchange} grant type.
      */
     @Bean
-    public RegisteredClientRepository registeredClientRepository() {
+    public RegisteredClientRepository registeredClientRepository(@Value("${idp.client-secret:secret}") String clientSecret) {
         RegisteredClient xaaClient = RegisteredClient.withId(UUID.randomUUID().toString())
                 .clientId("xaa-client")
-                .clientSecret("{noop}secret")
+                .clientSecret("{noop}" + clientSecret)
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                 // NONE allows PKCE public-client auth (no secret sent from the browser)
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)

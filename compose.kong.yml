@@ -5,8 +5,45 @@ services:
     profiles: [legacy-nginx]
   idp-server:
     ports: !override ["127.0.0.1:19000:9000"]
+  # Acme's three MCP servers: one image, three settings.
+  acme-crm:
+    image: ${DOCKER_REPO:-darkedges}/xaa-mcp-app:${IMAGE_TAG:-latest}
+    command: [node, acme.js]
+    environment:
+      ACME_SERVER: crm
+      MCP_RESOURCE: https://mcp.xaa.darkedges.com/crm/mcp
+      RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
+      RESOURCE_AS_JWKS_URI: http://resource-as:9001/oauth2/jwks
+    depends_on: [mcp-app, resource-as]
+    networks: [xaa-net]
+  acme-tickets:
+    image: ${DOCKER_REPO:-darkedges}/xaa-mcp-app:${IMAGE_TAG:-latest}
+    command: [node, acme.js]
+    environment:
+      ACME_SERVER: tickets
+      MCP_RESOURCE: https://mcp.xaa.darkedges.com/tickets/mcp
+      RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
+      RESOURCE_AS_JWKS_URI: http://resource-as:9001/oauth2/jwks
+    depends_on: [mcp-app, resource-as]
+    networks: [xaa-net]
+  acme-services:
+    image: ${DOCKER_REPO:-darkedges}/xaa-mcp-app:${IMAGE_TAG:-latest}
+    command: [node, acme.js]
+    environment:
+      ACME_SERVER: services
+      MCP_RESOURCE: https://mcp.xaa.darkedges.com/services/mcp
+      RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
+      RESOURCE_AS_JWKS_URI: http://resource-as:9001/oauth2/jwks
+    depends_on: [mcp-app, resource-as]
+    networks: [xaa-net]
   resource-as:
     ports: !override ["127.0.0.1:19001:9001"]
+    environment:
+      # Acme's clients are switched off until all of these are set.
+      ACME_IDP_ISSUER: ${ACME_IDP_ISSUER:-}
+      ACME_IDP_JWKS_URI: ${ACME_IDP_JWKS_URI:-}
+      FINANCE_TOOLS_GATEWAY_SECRET: ${FINANCE_TOOLS_GATEWAY_SECRET:-}
+      INVOICE_REVIEW_AGENT_SECRET: ${INVOICE_REVIEW_AGENT_SECRET:-}
   kong:
     image: kong:3.9.1
     environment:
@@ -21,7 +58,7 @@ services:
     volumes:
       - ./kong/kong.yml:/kong/kong.yml:ro
     networks: [xaa-net]
-    depends_on: [mcp-app]
+    depends_on: [mcp-app, acme-crm, acme-tickets, acme-services]
   resource-server:
     ports: !reset []
     environment:

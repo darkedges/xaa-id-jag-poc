@@ -39,6 +39,18 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- $_ := set $env "RESOURCE_AS_TRUSTED_IDP_ISSUER" $identity.idpIssuer -}}
 {{- $_ := set $env "RESOURCE_AS_TRUSTED_IDP_JWKS_URI" (printf "%s/oauth2/jwks" (index $urls "idp-server")) -}}
 {{- $_ := set $env "RESOURCE_AS_TRUST_STORE_FILE" (printf "%s/trust-registry.json" $root.Values.persistence.resourceAsTrustRegistry.mountPath) -}}
+{{- $_ := set $env "ACME_IDP_ISSUER" $identity.acmeIdpIssuer -}}
+{{- if $identity.acmeIdpIssuer -}}
+{{- $_ := set $env "ACME_IDP_JWKS_URI" (default (printf "%s/jwks" $identity.acmeIdpIssuer) $identity.acmeIdpJwksUri) -}}
+{{- end -}}
+{{- $_ := set $env "ACME_CRM_RESOURCE" (printf "%s/crm/mcp" $identity.acmeUrl) -}}
+{{- $_ := set $env "ACME_TICKETS_RESOURCE" (printf "%s/tickets/mcp" $identity.acmeUrl) -}}
+{{- $_ := set $env "ACME_SERVICES_RESOURCE" (printf "%s/services/mcp" $identity.acmeUrl) -}}
+{{- else if hasPrefix "acme-" .name -}}
+{{- $_ := set $env "ACME_SERVER" (trimPrefix "acme-" .name) -}}
+{{- $_ := set $env "MCP_RESOURCE" (printf "%s/%s/mcp" $identity.acmeUrl (trimPrefix "acme-" .name)) -}}
+{{- $_ := set $env "RESOURCE_AS_ISSUER" $identity.resourceAsIssuer -}}
+{{- $_ := set $env "RESOURCE_AS_JWKS_URI" (printf "%s/oauth2/jwks" (index $urls "resource-as")) -}}
 {{- else if eq .name "resource-server" -}}
 {{- $_ := set $env "RESOURCE_SERVER_ISSUER" $identity.resourceAsIssuer -}}
 {{- $_ := set $env "RESOURCE_SERVER_AUDIENCE" $identity.mcpResource -}}
@@ -68,4 +80,12 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- $_ := set $env "NEXT_PUBLIC_APP_URL" $identity.appUrl -}}
 {{- end -}}
 {{- toYaml (mergeOverwrite $env (default dict .service.env)) -}}
+{{- end -}}
+
+{{/* Which client secrets a service needs, separated by spaces. */}}
+{{- define "xaa-id-jag.clientSecretKeys" -}}
+{{- if eq . "idp-server" -}}IDP_CLIENT_SECRET
+{{- else if eq . "resource-as" -}}RESOURCE_CLIENT_SECRET FINANCE_TOOLS_GATEWAY_SECRET INVOICE_REVIEW_AGENT_SECRET
+{{- else if eq . "app-web" -}}IDP_CLIENT_SECRET RESOURCE_CLIENT_SECRET
+{{- end -}}
 {{- end -}}

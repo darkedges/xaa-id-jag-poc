@@ -6,6 +6,10 @@ const pages = [
   ['https://api.xaa.darkedges.com/api/v1/todos', [404]],
   ['https://mcp.xaa.darkedges.com/mcp', [401]],
   ['https://mcp.xaa.darkedges.com/.well-known/oauth-protected-resource/mcp', [200]],
+  ...['crm', 'tickets', 'services'].flatMap((name) => [
+    [`https://mcp.xaa.darkedges.com/${name}/mcp`, [401]],
+    [`https://mcp.xaa.darkedges.com/.well-known/oauth-protected-resource/${name}/mcp`, [200]],
+  ]),
   ['https://app.xaa.darkedges.com/', [200]],
 ];
 let failed = false;

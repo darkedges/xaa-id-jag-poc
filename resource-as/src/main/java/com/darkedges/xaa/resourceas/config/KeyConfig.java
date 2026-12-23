@@ -33,7 +33,7 @@ public class KeyConfig {
 
             RSAKey rsaKey = new RSAKey.Builder((RSAPublicKey) keyPair.getPublic())
                     .privateKey((RSAPrivateKey) keyPair.getPrivate())
-                    .keyID("resource-as-signing-key-1")
+                    .keyIDFromThumbprint() // the key is new at each start, so its id has to be too
                     .build();
 
             return new ImmutableJWKSet<>(new JWKSet(rsaKey));

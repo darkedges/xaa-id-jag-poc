@@ -30,6 +30,12 @@ identity:
   resourceAsIssuer: https://auth.xaa.darkedges.com
   mcpResource: https://mcp.xaa.darkedges.com/mcp
   appUrl: https://app.xaa.darkedges.com
+  # Acme's MCP servers are at <acmeUrl>/crm/mcp, /tickets/mcp and /services/mcp.
+  acmeUrl: https://mcp.xaa.darkedges.com
+  # The identity provider whose people and agents use them, such as https://<authstack>/<environment id>/as. Empty: nobody can.
+  acmeIdpIssuer: ""
+  # Its keys. Empty: <acmeIdpIssuer>/jwks.
+  acmeIdpJwksUri: ""
 
 kong:
   enabled: true
@@ -49,6 +55,11 @@ networkPolicy:
 trustAdmin:
   existingSecret: xaa-trust-admin
   key: token
+
+# A secret holding each client's secret (`make secrets`). A service gets only the ones it needs, and does not start without them.
+# Empty: the demo clients use the published demo secret, and Acme's clients are switched off.
+clientSecrets:
+  existingSecret: xaa-client-secrets
 
 services:
   idp-server:
@@ -131,6 +142,42 @@ services:
     args: []
     env: {}
 
+  acme-crm:
+    replicaCount: 1
+    image:
+      repository: darkedges/xaa-mcp-app
+      tag: latest
+      pullPolicy: IfNotPresent
+    containerPort: 3004
+    servicePort: 3004
+    command: [node, acme.js]
+    args: []
+    env: {}
+
+  acme-tickets:
+    replicaCount: 1
+    image:
+      repository: darkedges/xaa-mcp-app
+      tag: latest
+      pullPolicy: IfNotPresent
+    containerPort: 3004
+    servicePort: 3004
+    command: [node, acme.js]
+    args: []
+    env: {}
+
+  acme-services:
+    replicaCount: 1
+    image:
+      repository: darkedges/xaa-mcp-app
+      tag: latest
+      pullPolicy: IfNotPresent
+    containerPort: 3004
+    servicePort: 3004
+    command: [node, acme.js]
+    args: []
+    env: {}
+
 ingress:
   enabled: true
   className: nginx
@@ -167,6 +214,30 @@ ingress:
       - service: mcp-app
         port: 3004
         path: /.well-known/oauth-protected-resource
+        pathType: Prefix
+      - service: acme-crm
+        port: 3004
+        path: /crm/mcp
+        pathType: Prefix
+      - service: acme-crm
+        port: 3004
+        path: /.well-known/oauth-protected-resource/crm/mcp
+        pathType: Prefix
+      - service: acme-tickets
+        port: 3004
+        path: /tickets/mcp
+        pathType: Prefix
+      - service: acme-tickets
+        port: 3004
+        path: /.well-known/oauth-protected-resource/tickets/mcp
+        pathType: Prefix
+      - service: acme-services
+        port: 3004
+        path: /services/mcp
+        pathType: Prefix
+      - service: acme-services
+        port: 3004
+        path: /.well-known/oauth-protected-resource/services/mcp
         pathType: Prefix
 
 # Dedicated ingress rule for REST API rewrite:

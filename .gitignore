@@ -22,6 +22,9 @@ out/
 .DS_Store
 Thumbs.db
 
+# This machine's make settings
+local.mk
+
 # Helm
 helm/**/charts/
 helm/**/*.lock

@@ -21,6 +21,7 @@ spring:
 # IDP-specific properties consumed by IdpProperties and AuthorizationServerConfig
 idp:
   issuer: https://idp.xaa.darkedges.com
+  client-secret: ${IDP_CLIENT_SECRET:secret}
   # Maps the 'audience' value in a token-exchange request (= Resource AS issuer)
   # to the client_id that the requesting application has registered at that Resource AS.
   # This mapping is embedded as the 'client_id' claim in the issued ID-JAG.
