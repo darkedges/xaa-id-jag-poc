@@ -45,6 +45,11 @@ spec:
             - name: http
               containerPort: {{ $svc.containerPort }}
               protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
           {{- $readsTrust := has $name (list "resource-as" "resource-server") }}
           {{- if or $svc.env $readsTrust }}
           env:

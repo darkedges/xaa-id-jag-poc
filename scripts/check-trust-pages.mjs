@@ -8,7 +8,12 @@ const pages = [
 let failed = false;
 for (const [url, wanted] of pages) {
   let status;
-  try { status = (await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) })).status; } catch (error) { status = error.message; }
+  // Just after a deploy the route can answer 502 to 504 for a moment. Any other answer counts at once.
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try { status = (await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) })).status; } catch (error) { status = error.message; }
+    if (![502, 503, 504].includes(status)) break;
+    if (attempt < 10) await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
   const good = wanted.includes(status);
   failed ||= !good;
   console.log(`${good ? 'ok  ' : 'FAIL'} ${status} ${url}${good ? '' : `  (expected ${wanted.join(' or ')})`}`);
