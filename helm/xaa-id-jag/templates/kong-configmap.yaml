@@ -1,0 +1,21 @@
+{{- if .Values.kong.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "xaa-id-jag.serviceName" (dict "root" . "name" "kong") }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "xaa-id-jag.labels" . | nindent 4 }}
+data:
+  kong.yml: |
+    _format_version: "3.0"
+    services:
+      - name: mcp
+        url: http://{{ include "xaa-id-jag.serviceName" (dict "root" . "name" "mcp-app") }}:{{ index .Values.services "mcp-app" "servicePort" }}
+        routes:
+          - name: mcp
+            paths: ["/mcp", "/.well-known/oauth-protected-resource"]
+            strip_path: false
+            request_buffering: false
+            response_buffering: false
+{{- end }}

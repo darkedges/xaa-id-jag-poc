@@ -46,8 +46,6 @@ public class TokenExchangeAuthenticationProvider implements AuthenticationProvid
             "urn:ietf:params:oauth:token-type:id-jag";
     private static final String ID_TOKEN_TYPE =
             "urn:ietf:params:oauth:token-type:id_token";
-    private static final String ACCESS_TOKEN_TYPE =
-            "urn:ietf:params:oauth:token-type:access_token";
 
     private final JwtDecoder jwtDecoder;
     private final JwtEncoder jwtEncoder;
@@ -86,10 +84,10 @@ public class TokenExchangeAuthenticationProvider implements AuthenticationProvid
 
         // 3. Validate subject_token_type
         String subjectTokenType = tokenExchangeAuth.getSubjectTokenType();
-        if (!ID_TOKEN_TYPE.equals(subjectTokenType) && !ACCESS_TOKEN_TYPE.equals(subjectTokenType)) {
+        if (!ID_TOKEN_TYPE.equals(subjectTokenType)) {
             throw new OAuth2AuthenticationException(new OAuth2Error(
                     OAuth2ErrorCodes.INVALID_REQUEST,
-                    "subject_token_type must be id_token or access_token",
+                    "This deployment supports subject_token_type id_token",
                     null));
         }
 
@@ -103,7 +101,29 @@ public class TokenExchangeAuthenticationProvider implements AuthenticationProvid
         }
 
         // 5. Per §4.3.3: aud of subject token MUST match the authenticated client_id
-        assert registeredClient != null;
+        // The OIDC authorization-code flow issues ID tokens without a typ header.
+        // An absent typ is valid here; explicitly typed access tokens and ID-JAGs are not.
+        Object subjectType = subjectJwt.getHeaders().get("typ");
+        if (registeredClient == null || !"xaa-client".equals(registeredClient.getClientId())
+                || subjectJwt.getIssuer() == null
+                || !idpProperties.getIssuer().equals(subjectJwt.getIssuer().toString())
+                || (subjectType != null && !"JWT".equals(subjectType))
+                || subjectJwt.getExpiresAt() == null || !subjectJwt.getExpiresAt().isAfter(Instant.now())
+                || !StringUtils.hasText(subjectJwt.getSubject())) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+        }
+        // Explicit single-client PoC policy. Extend this per client/tenant for real deployments.
+        Set<String> allowedScopes = Set.of("todos.read", "todos.completed.read", "todos.incomplete.read", "todos.stats.read");
+        Set<String> requestedScopes = StringUtils.hasText(tokenExchangeAuth.getScope())
+                ? new java.util.HashSet<>(List.of(tokenExchangeAuth.getScope().trim().split("\\s+"))) : Set.of();
+        if (!allowedScopes.containsAll(requestedScopes)) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_SCOPE);
+        }
+        if (StringUtils.hasText(tokenExchangeAuth.getResource()) && !Set.of(
+                "https://api.xaa.darkedges.com/", "https://mcp.xaa.darkedges.com/mcp")
+                .contains(tokenExchangeAuth.getResource())) {
+            throw new OAuth2AuthenticationException(new OAuth2Error("invalid_target", "Unsupported resource", null));
+        }
         List<String> subjectAud = subjectJwt.getAudience();
         if (subjectAud == null || !subjectAud.contains(registeredClient.getClientId())) {
             throw new OAuth2AuthenticationException(new OAuth2Error(
@@ -170,7 +190,7 @@ public class TokenExchangeAuthenticationProvider implements AuthenticationProvid
         // 10. Wrap in OAuth2AccessToken (value = ID-JAG JWT string)
         //     token_type is overridden to N_A in TokenExchangeResponseHandler
         Set<String> scopes = StringUtils.hasText(tokenExchangeAuth.getScope())
-                ? Set.of(tokenExchangeAuth.getScope().split(" "))
+                ? requestedScopes
                 : Set.of();
 
         OAuth2AccessToken accessToken = new OAuth2AccessToken(

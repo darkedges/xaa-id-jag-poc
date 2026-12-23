@@ -1,0 +1,12 @@
+{{- if .Values.kong.enabled -}}
+{{- if .Values.ingressApiTodosRewrite.enabled -}}
+{{- fail "Disable ingressApiTodosRewrite.enabled when Kong is enabled: the backend is a private MCP implementation." -}}
+{{- end -}}
+{{- range $host, $paths := .Values.ingress.hostRules -}}
+{{- range $paths -}}
+{{- if eq .service "resource-server" -}}
+{{- fail "Remove resource-server paths from ingress.hostRules when Kong is enabled. Use the MCP endpoint through Kong." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

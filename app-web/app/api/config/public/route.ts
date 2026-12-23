@@ -32,10 +32,9 @@ export async function GET() {
         resourceScopeStats: process.env.NEXT_PUBLIC_RESOURCE_SCOPE_STATS ?? process.env.NEXT_PUBLIC_RESOURCE_SCOPES ?? defaultResourceScopes,
         resourceClientId: process.env.NEXT_PUBLIC_RESOURCE_CLIENT_ID ?? "xaa-resource-client",
         resourceAsAdminUrl: process.env.NEXT_PUBLIC_RESOURCE_AS_ADMIN_URL ?? "https://auth.xaa.darkedges.com",
-        // ⚠️ SECURITY WARNING: Exposing client secrets to the browser is a security anti-pattern.
-        // This is only for demo purposes. In production, use server-side token exchange endpoints.
+        // Confidential credentials remain in the grant route.
         idpClientId: process.env.NEXT_PUBLIC_IDP_CLIENT_ID ?? "xaa-client",
-        idpClientSecret: process.env.NEXT_PUBLIC_IDP_CLIENT_SECRET ?? "secret",
-        resourceClientSecret: process.env.NEXT_PUBLIC_RESOURCE_CLIENT_SECRET ?? "secret",
+        idpClientSecret: "",
+        resourceClientSecret: "",
     });
 }

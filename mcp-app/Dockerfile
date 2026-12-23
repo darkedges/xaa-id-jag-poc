@@ -3,7 +3,7 @@ WORKDIR /app
 
 COPY mcp-app/package*.json ./
 RUN --mount=type=cache,target=/root/.npm \
-    npm install --omit=dev
+    npm ci --omit=dev
 
 COPY mcp-app ./
 

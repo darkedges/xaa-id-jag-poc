@@ -1,4 +1,8 @@
 import express from "express";
+import { pathToFileURL } from "node:url";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createAuth } from "./auth.js";
+const requestAuth = new AsyncLocalStorage();
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -6,9 +10,6 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 const PORT = Number(process.env.PORT ?? 3004);
 const RESOURCE_SERVER_URL = process.env.RESOURCE_SERVER_URL ?? "http://api.xaa.darkedges.com:9002";
 const RESOURCE_AS_URL = process.env.RESOURCE_AS_URL ?? "http://auth.xaa.darkedges.com:9001";
-const RESOURCE_CLIENT_ID = process.env.RESOURCE_CLIENT_ID ?? "xaa-resource-client";
-const RESOURCE_CLIENT_SECRET = process.env.RESOURCE_CLIENT_SECRET ?? "secret";
-const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 const CORS_ALLOW_ORIGINS = (process.env.CORS_ALLOW_ORIGINS ?? "https://app.xaa.darkedges.com,https://app.resource.xaa.dev,https://xaa.dev,https://www.xaa.dev,http://localhost:3000,http://localhost:3001")
     .split(",")
     .map((value) => value.trim())
@@ -133,139 +134,12 @@ function bearerFromRequest(req) {
     return auth.slice("Bearer ".length).trim() || null;
 }
 
-function toBasicAuth(username, password) {
-    return Buffer.from(`${username}:${password}`).toString("base64");
-}
-
-function looksLikeJwt(token) {
-    return typeof token === "string" && token.split(".").length === 3;
-}
-
-function base64UrlDecode(input) {
-    const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-    return Buffer.from(padded, "base64").toString("utf8");
-}
-
-function decodeJwtClaimsNoVerify(token) {
-    if (!looksLikeJwt(token)) return null;
-    try {
-        const [, payload] = token.split(".");
-        return JSON.parse(base64UrlDecode(payload));
-    } catch {
-        return null;
-    }
-}
-
-function isLikelyIdJag(token) {
-    const claims = decodeJwtClaimsNoVerify(token);
-    if (!claims) return false;
-
-    const markers = [
-        claims.token_type,
-        claims.typ,
-        claims.jwt_typ,
-        claims.grant_type,
-    ]
-        .filter(Boolean)
-        .map((value) => String(value).toLowerCase());
-
-    return markers.some((value) => value.includes("id-jag") || value.includes("identity-assertion"));
-}
-
-async function exchangeIdJagForAccessToken(idJagToken) {
-    const form = new URLSearchParams();
-    form.set("grant_type", JWT_BEARER_GRANT);
-    form.set("assertion", idJagToken);
-
-    const response = await fetch(`${RESOURCE_AS_URL}/oauth2/token`, {
-        method: "POST",
-        headers: {
-            Authorization: `Basic ${toBasicAuth(RESOURCE_CLIENT_ID, RESOURCE_CLIENT_SECRET)}`,
-            "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: form,
-    });
-
-    const body = await parseJsonSafe(response);
-    const accessToken = typeof body?.access_token === "string" ? body.access_token : null;
-
-    return {
-        ok: response.ok && Boolean(accessToken),
-        status: response.status,
-        accessToken,
-        body,
-    };
-}
-
-async function fetchResource(path, token) {
-    const response = await fetch(`${RESOURCE_SERVER_URL}${path}`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
-    });
-    const body = await parseJsonSafe(response);
-    return { response, body };
-}
-
 async function fetchResourceWithAuth(path, bearerToken) {
-    const initial = await fetchResource(path, bearerToken);
-
-    if (initial.response.ok) {
-        return {
-            ok: true,
-            response: initial.response,
-            body: initial.body,
-            authMode: "access-token",
-        };
-    }
-
-    const shouldAttemptExchange =
-        looksLikeJwt(bearerToken) &&
-        (isLikelyIdJag(bearerToken) || initial.response.status === 401 || initial.response.status === 403);
-
-    if (!shouldAttemptExchange) {
-        return {
-            ok: false,
-            response: initial.response,
-            body: initial.body,
-            authMode: "access-token",
-        };
-    }
-
-    const exchange = await exchangeIdJagForAccessToken(bearerToken);
-    if (!exchange.ok || !exchange.accessToken) {
-        return {
-            ok: false,
-            response: initial.response,
-            body: {
-                error: "Token exchange failed",
-                resourceResponse: initial.body,
-                exchangeStatus: exchange.status,
-                exchangeResponse: exchange.body,
-            },
-            authMode: "id-jag-exchange-failed",
-        };
-    }
-
-    const retry = await fetchResource(path, exchange.accessToken);
-    if (!retry.response.ok) {
-        return {
-            ok: false,
-            response: retry.response,
-            body: {
-                error: "Resource request failed after ID-JAG exchange",
-                resourceResponse: retry.body,
-            },
-            authMode: "id-jag-exchanged",
-        };
-    }
-
-    return {
-        ok: true,
-        response: retry.response,
-        body: retry.body,
-        authMode: "id-jag-exchanged",
-    };
+    const response = await fetch(`${RESOURCE_SERVER_URL}${path}`, {
+        headers: { Authorization: `Bearer ${bearerToken}` },
+        signal: AbortSignal.timeout(10000), redirect: "error",
+    });
+    return { ok: response.ok, response, body: await parseJsonSafe(response), authMode: "access-token" };
 }
 
 function createMcpServer(getBearerToken) {
@@ -273,6 +147,8 @@ function createMcpServer(getBearerToken) {
         name: "todo0-mcp",
         version: "1.0.0",
     });
+    // Tools and prompts are handled by the authenticated HTTP compatibility handlers.
+    server.server.registerCapabilities({ tools: {}, prompts: {} });
 
     for (const [uri, path] of Object.entries(MCP_RESOURCE_MAP)) {
         const name = uri.replace("todo0://", "");
@@ -287,7 +163,7 @@ function createMcpServer(getBearerToken) {
             async (_uri, extra) => {
                 const bearerToken = getBearerToken() ?? bearerFromExtra(extra);
                 if (!bearerToken) {
-                    throw new Error("Missing bearer token: send Authorization: Bearer <access-token-or-id-jag>");
+                    throw new Error("Missing bearer token: send Authorization: Bearer <access-token>");
                 }
 
                 const result = await fetchResourceWithAuth(path, bearerToken);
@@ -350,19 +226,13 @@ function sendRpcError(res, id, code, message, data, httpStatus = 200) {
     });
 }
 
-async function main() {
+export async function createApp() {
     const transports = new Map();
 
     async function getOrCreateTransport(req, res, requestBody) {
         const sessionId = getSessionId(req);
         if (sessionId) {
             const session = transports.get(sessionId) ?? null;
-            if (session) {
-                const bearerToken = bearerFromRequest(req);
-                if (bearerToken) {
-                    session.bearerToken = bearerToken;
-                }
-            }
             return session;
         }
 
@@ -378,8 +248,8 @@ async function main() {
             return null;
         }
 
-        const session = { bearerToken: bearerFromRequest(req), server: null, transport: null };
-        const server = createMcpServer(() => session.bearerToken);
+        const session = { identity: req.auth.identity, server: null, transport: null };
+        const server = createMcpServer(() => requestAuth.getStore()?.token);
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => randomUUID(),
         });
@@ -391,16 +261,26 @@ async function main() {
     }
 
     const app = express();
+    const resource = process.env.MCP_RESOURCE ?? "https://mcp.xaa.darkedges.com/mcp";
+    const auth = createAuth({
+        resource,
+        issuer: process.env.RESOURCE_AS_ISSUER ?? "https://auth.xaa.darkedges.com",
+        jwksUrl: process.env.RESOURCE_AS_JWKS_URI ?? `${RESOURCE_AS_URL}/oauth2/jwks`,
+    });
+
     app.use((req, res, next) => {
         const origin = typeof req.headers.origin === "string" ? req.headers.origin : null;
         const allowOrigin = resolveCorsOrigin(origin);
 
+        if (origin && !allowOrigin) {
+            return res.status(403).json({ error: "origin_not_allowed" });
+        }
         if (allowOrigin) {
             res.setHeader("Access-Control-Allow-Origin", allowOrigin);
             res.setHeader("Vary", "Origin");
             res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
-            res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept, MCP-Session-Id, mcp-session-id");
-            res.setHeader("Access-Control-Expose-Headers", "mcp-session-id");
+            res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept, MCP-Session-Id, MCP-Protocol-Version");
+            res.setHeader("Access-Control-Expose-Headers", "mcp-session-id, WWW-Authenticate");
             res.setHeader("Access-Control-Max-Age", "600");
         }
 
@@ -411,7 +291,20 @@ async function main() {
 
         next();
     });
+    app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"],
+        (_req, res) => res.json(auth.metadata));
+    app.use("/mcp", auth.authenticate);
     app.use(express.json({ limit: "1mb" }));
+    app.use("/mcp", auth.authorize, (req, res, next) => {
+        const id = getSessionId(req);
+        if (id) {
+            const session = transports.get(id);
+            if (!session || session.identity !== req.auth.identity) {
+                return res.status(404).json({ error: "unknown_session" });
+            }
+        }
+        requestAuth.run(req.auth, next);
+    });
 
     app.get("/mcp", async (req, res, next) => {
         // Keep a simple discovery response for humans/curl while allowing MCP GET semantics.
@@ -524,7 +417,7 @@ async function main() {
                 const bearerToken = bearerFromRequest(req);
                 if (!bearerToken) {
                     sendRpcError(res, rpcId, -32000, "Missing bearer token", {
-                        message: "Send Authorization: Bearer <access-token-or-id-jag>",
+                        message: "Send Authorization: Bearer <access-token>",
                     });
                     return;
                 }
@@ -575,7 +468,7 @@ async function main() {
                 const bearerToken = bearerFromRequest(req);
                 if (!bearerToken) {
                     sendRpcError(res, rpcId, -32000, "Missing bearer token", {
-                        message: "Send Authorization: Bearer <access-token-or-id-jag>",
+                        message: "Send Authorization: Bearer <access-token>",
                     });
                     return;
                 }
@@ -617,10 +510,10 @@ async function main() {
                 }
 
                 const session = sessionId ? transports.get(sessionId) : null;
-                const bearerToken = bearerFromRequest(req) ?? session?.bearerToken ?? null;
+                const bearerToken = bearerFromRequest(req);
                 if (!bearerToken) {
                     sendRpcError(res, rpcId, -32000, "Missing bearer token", {
-                        message: "Send Authorization: Bearer <access-token-or-id-jag>",
+                        message: "Send Authorization: Bearer <access-token>",
                     }, 401);
                     return;
                 }
@@ -691,15 +584,15 @@ async function main() {
     });
 
     app.get("/health", (_req, res) => {
-        res.json({ ok: true, name: "todo0-mcp", idJagSupport: true });
+        res.json({ ok: true, name: "todo0-mcp", idJagSupport: false });
     });
 
-    app.listen(PORT, () => {
-        console.log(`todo0 MCP server (SDK) listening on :${PORT}`);
-    });
+    return app;
 }
 
-main().catch((error) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) createApp().then(app => {
+    app.listen(PORT, () => console.log(`MCP server listening on :${PORT}`));
+}).catch((error) => {
     console.error("Failed to start MCP server", error);
     process.exit(1);
 });

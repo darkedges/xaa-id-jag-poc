@@ -1,9 +1,12 @@
-// Shows that nobody without the token can read the trust pages, and that the rest still answers. Only reads.
+// Shows that nobody without the token can read the trust pages, that the API behind the MCP server is not public, and that the rest
+// answers. Only reads.
 const pages = [
   ['https://auth.xaa.darkedges.com/admin/trust', [401]],
-  ['https://api.xaa.darkedges.com/admin/trusted-issuers', [401, 404]],
   ['https://auth.xaa.darkedges.com/oauth2/jwks', [200]],
-  ['https://api.xaa.darkedges.com/api/v1/todos', [401]],
+  ['https://api.xaa.darkedges.com/api/v1/todos', [404]],
+  ['https://mcp.xaa.darkedges.com/mcp', [401]],
+  ['https://mcp.xaa.darkedges.com/.well-known/oauth-protected-resource/mcp', [200]],
+  ['https://app.xaa.darkedges.com/', [200]],
 ];
 let failed = false;
 for (const [url, wanted] of pages) {

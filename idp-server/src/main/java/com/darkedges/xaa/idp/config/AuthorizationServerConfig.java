@@ -139,6 +139,8 @@ public class AuthorizationServerConfig {
                 // PKCE popup callback URIs
                 .redirectUri("https://app.xaa.darkedges.com/auth/callback")
                 .redirectUri("http://localhost:3000/auth/callback")
+                .redirectUri("http://localhost:9003/auth/callback")
+                .redirectUri("http://localhost:19003/auth/callback")
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .scope(OidcScopes.EMAIL)

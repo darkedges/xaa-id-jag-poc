@@ -564,8 +564,8 @@ export default function HomePage() {
   const [services, setServices] = useState<ServiceStatuses>({
     idp: "checking", resourceAs: "checking", resourceServer: "checking", mcpServer: "checking",
   });
-  const [step4Mode, setStep4Mode] = useState<Step4Mode>("rest");
-  const [step4Endpoint, setStep4Endpoint] = useState<Step4Endpoint>("/api/todos");
+  const [step4Mode, setStep4Mode] = useState<Step4Mode>("mcp");
+  const [step4Endpoint, setStep4Endpoint] = useState<Step4Endpoint>("todo0://todos");
   const [publicConfig, setPublicConfig] = useState<PublicConfig>({
     idpUrl: "https://idp.xaa.darkedges.com",
     clientId: "xaa-client",
@@ -583,8 +583,8 @@ export default function HomePage() {
     resourceScopeStats: "todos.stats.read",
     resourceClientId: "xaa-resource-client",
     idpClientId: "xaa-client",
-    idpClientSecret: "secret",
-    resourceClientSecret: "secret",
+    idpClientSecret: "",
+    resourceClientSecret: "",
   });
 
   const checkServices = useCallback(async () => {
@@ -1133,9 +1133,7 @@ export default function HomePage() {
         const selectedResourceScope = resolveResourceScope(step4Endpoint, publicConfig);
         
         // Construct Basic auth header
-        const basicAuth = Buffer.from(
-          `${publicConfig.idpClientId}:${publicConfig.idpClientSecret}`
-        ).toString("base64");
+        const basicAuth = "<server-side credential>";
         
         // Build token exchange request body
         const tokenExchangeBody = new URLSearchParams({
@@ -1144,7 +1142,9 @@ export default function HomePage() {
           subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
           requested_token_type: "urn:ietf:params:oauth:token-type:id-jag",
           audience: publicConfig.resourceAsIssuer,
-          resource: publicConfig.resourceServerIssuer + "/",
+          resource: step4Endpoint.startsWith("todo0://")
+            ? "https://mcp.xaa.darkedges.com/mcp"
+            : publicConfig.resourceServerIssuer.replace(/\/$/, "") + "/",
           scope: selectedResourceScope,
         });
         
@@ -1168,10 +1168,9 @@ export default function HomePage() {
         setActiveTab(2, "token");
         
         try {
-          const response = await fetch(tokenUrl, {
+          const response = await fetch("/api/auth/grant", {
             method: "POST",
             headers: {
-              "Authorization": `Basic ${basicAuth}`,
               "Content-Type": "application/x-www-form-urlencoded",
             },
             body: tokenExchangeBody.toString(),
@@ -1211,9 +1210,7 @@ export default function HomePage() {
         const tokenUrl = `${publicConfig.resourceAsUrl}/oauth2/token`;
         
         // Construct Basic auth header for Resource AS
-        const basicAuth = Buffer.from(
-          `${publicConfig.resourceClientId}:${publicConfig.resourceClientSecret}`
-        ).toString("base64");
+        const basicAuth = "<server-side credential>";
         
         // Build JWT-Bearer request body
         const jwtBearerBody = new URLSearchParams({
@@ -1240,10 +1237,9 @@ export default function HomePage() {
         });
         
         try {
-          const response = await fetch(tokenUrl, {
+          const response = await fetch("/api/auth/grant", {
             method: "POST",
             headers: {
-              "Authorization": `Basic ${basicAuth}`,
               "Content-Type": "application/x-www-form-urlencoded",
             },
             body: jwtBearerBody.toString(),
@@ -1361,8 +1357,8 @@ export default function HomePage() {
     setStepResults({ 1: null, 2: null, 3: null, 4: null });
     setStepPanels(buildInitialStepPanels());
     setActiveTabs({ 1: "token", 2: "token", 3: "token", 4: "response" });
-    setStep4Mode("rest");
-    setStep4Endpoint("/api/todos");
+    setStep4Mode("mcp");
+    setStep4Endpoint("todo0://todos");
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
 
     try {

@@ -1,0 +1,96 @@
+{{- if .Values.kong.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "xaa-id-jag.serviceName" (dict "root" . "name" "kong") }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "xaa-id-jag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kong
+spec:
+  replicas: {{ .Values.kong.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: kong
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/kong-configmap.yaml") . | sha256sum }}
+      labels:
+        {{- include "xaa-id-jag.labels" . | nindent 8 }}
+        app.kubernetes.io/component: kong
+    spec:
+      {{- if or .Values.registrySecret.create .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- if .Values.registrySecret.create }}
+        - name: {{ .Values.registrySecret.name }}
+        {{- end }}
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: kong
+          image: "{{ .Values.kong.image.repository }}:{{ .Values.kong.image.tag }}"
+          imagePullPolicy: {{ .Values.kong.image.pullPolicy }}
+          env:
+            - name: KONG_DATABASE
+              value: "off"
+            - name: KONG_DECLARATIVE_CONFIG
+              value: /kong/kong.yml
+            - name: KONG_ADMIN_LISTEN
+              value: "off"
+            - name: KONG_PROXY_LISTEN
+              value: "0.0.0.0:8000"
+            - name: KONG_STATUS_LISTEN
+              value: "0.0.0.0:8100"
+            - name: KONG_DNS_VALID_TTL
+              value: "5"
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: status
+              containerPort: 8100
+          startupProbe:
+            httpGet:
+              path: /status
+              port: status
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /status/ready
+              port: status
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: status
+          resources:
+            {{- toYaml .Values.kong.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /kong
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "xaa-id-jag.serviceName" (dict "root" . "name" "kong") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "xaa-id-jag.serviceName" (dict "root" . "name" "kong") }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "xaa-id-jag.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: kong
+  ports:
+    - name: http
+      port: {{ .Values.kong.servicePort }}
+      targetPort: http
+{{- end }}

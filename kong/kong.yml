@@ -1,0 +1,10 @@
+_format_version: "3.0"
+services:
+  - name: mcp
+    url: http://mcp-app:3004
+    routes:
+      - name: mcp
+        paths: ["/mcp", "/.well-known/oauth-protected-resource"]
+        strip_path: false
+        request_buffering: false
+        response_buffering: false

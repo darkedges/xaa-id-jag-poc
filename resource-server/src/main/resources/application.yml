@@ -2,15 +2,9 @@ server:
   port: 9002
   forward-headers-strategy: framework
 
-# Resource AS configuration for trust registry persistence
+# The one server whose access tokens are accepted. Whose ID-JAGs it takes is that server's business.
 resource-as:
-  # Lets this server read the trust list. Without it only the Resource AS's own tokens are accepted.
-  trust-admin-token: ${TRUST_ADMIN_TOKEN:}
-  base-url: ${RESOURCE_AS_BASE_URL:${RESOURCE_AS_URL:https://auth.xaa.darkedges.com}}
-  default-jwks-uri: ${RESOURCE_AS_DEFAULT_JWKS_URI:${RESOURCE_AS_URL:http://xaa-id-jag-resource-as:9001}/oauth2/jwks}
-
-# Multi-issuer JWT validation via TrustedIssuersRegistry
-# Validates tokens based on their 'iss' claim against trusted issuers
+  default-jwks-uri: ${RESOURCE_AS_DEFAULT_JWKS_URI:${RESOURCE_AS_URL:http://resource-as:9001}/oauth2/jwks}
 
 logging:
   level:

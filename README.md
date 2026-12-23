@@ -4,6 +4,11 @@ A proof-of-concept implementation of the Identity Assertion JWT Authorization Gr
 
 ## Overview
 
+For the Kong OSS MCP deployment, see [Kong setup and verification](kong/README.md).
+It adds a DB-less Kong gateway with JWT validation in the MCP application, explicit
+resource/scope policy, and a private backend. Run it using `compose.kong.yml` together
+with the base Compose file.
+
 The flow allows a client application to exchange an ID Token issued by a trusted Identity Provider (IDP) for an access token scoped to a downstream Resource Authorization Server, which in turn issues a token accepted by the Resource Server. The web application provides a step-by-step walkthrough of this exchange.
 
 ### Grant Flow Summary
@@ -126,9 +131,8 @@ helm upgrade --install xaa-id-jag ./helm/xaa-id-jag `
 
 ## Trust pages
 
-`/admin/trust` on the Resource AS decides whose ID-JAGs it accepts. The Resource Server reads the same list, and accepts tokens from
-the issuers on it. Every call needs `Authorization: Bearer <token>`, where the token is `TRUST_ADMIN_TOKEN` (at least 32 characters). Without
-one the pages are closed to everybody, and the Resource Server accepts only the Resource AS's own tokens.
+`/admin/trust` on the Resource AS decides whose ID-JAGs it accepts. Every call needs `Authorization: Bearer <token>`, where the token is `TRUST_ADMIN_TOKEN` (at least 32 characters). Without
+one the pages are closed to everybody. The Resource Server and the MCP server accept only the Resource AS's own tokens.
 
 - **Kubernetes:** `make deploy` makes the token once, in the secret `xaa-trust-admin`, and upgrades the release. `make copy-trust-token` puts
   it on the clipboard for the admin page. `make check` shows that the public pages are closed.
