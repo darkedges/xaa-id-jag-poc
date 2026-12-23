@@ -112,7 +112,7 @@ curl -H "Authorization: Bearer <valid_token_from_https://auth.xaa.darkedges.com>
 ### Token from New Issuer (After Registration)
 After adding new issuer via admin API:
 ```bash
-# POST /admin/trust with trustUrl → issuer added to registry
+# POST /admin/trust with trustUrl (needs the trust administrator token) → issuer added to registry
 curl -H "Authorization: Bearer <valid_token_from_new_issuer>" \
      https://api.xaa.darkedges.com/api/v1/todos
 # Response: 200 OK + todo data

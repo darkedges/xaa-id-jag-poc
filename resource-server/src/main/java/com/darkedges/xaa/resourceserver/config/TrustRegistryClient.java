@@ -24,14 +24,16 @@ import java.util.regex.Pattern;
 public class TrustRegistryClient {
 
     private static final Logger logger = LoggerFactory.getLogger(TrustRegistryClient.class);
-    private static final String FALLBACK_RESOURCE_AS_BASE_URL = "https://auth.resource.xaa.dev";
 
     private final String resourceAsBaseUrl;
+    private final String trustAdminToken;
     private final HttpClient httpClient;
 
     public TrustRegistryClient(
-            @Value("${resource-as.base-url:${RESOURCE_AS_BASE_URL:${RESOURCE_AS_URL:https://auth.xaa.darkedges.com}}}") String resourceAsBaseUrl) {
+            @Value("${resource-as.base-url:${RESOURCE_AS_BASE_URL:${RESOURCE_AS_URL:https://auth.xaa.darkedges.com}}}") String resourceAsBaseUrl,
+            @Value("${resource-as.trust-admin-token:}") String trustAdminToken) {
         this.resourceAsBaseUrl = resourceAsBaseUrl;
+        this.trustAdminToken = trustAdminToken.strip();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
@@ -43,16 +45,12 @@ public class TrustRegistryClient {
      * @return List of trusted issuers with their JWKS URIs
      */
     public List<TrustedIssuer> fetchTrustedIssuers() {
-        List<TrustedIssuer> issuers = fetchTrustedIssuersFromBase(resourceAsBaseUrl);
-        if (!issuers.isEmpty()) {
-            return issuers;
+        // The list is only ever read from our own Resource AS: whoever answers here decides whose tokens are accepted.
+        if (trustAdminToken.isEmpty()) {
+            logger.info("No trust administrator token: only the Resource AS's own tokens are accepted");
+            return List.of();
         }
-
-        if (!FALLBACK_RESOURCE_AS_BASE_URL.equals(resourceAsBaseUrl)) {
-            logger.info("Falling back to trust registry at {}", FALLBACK_RESOURCE_AS_BASE_URL);
-            issuers = fetchTrustedIssuersFromBase(FALLBACK_RESOURCE_AS_BASE_URL);
-        }
-        return issuers;
+        return fetchTrustedIssuersFromBase(resourceAsBaseUrl);
     }
 
     private List<TrustedIssuer> fetchTrustedIssuersFromBase(String baseUrl) {
@@ -63,6 +61,7 @@ public class TrustRegistryClient {
                     .uri(URI.create(trustUrl))
                     .timeout(Duration.ofSeconds(5))
                     .header("Accept", "application/json")
+                    .header("Authorization", "Bearer " + trustAdminToken)
                     .GET()
                     .build();
 

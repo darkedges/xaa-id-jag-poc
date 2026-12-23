@@ -45,11 +45,20 @@ spec:
             - name: http
               containerPort: {{ $svc.containerPort }}
               protocol: TCP
-          {{- if $svc.env }}
+          {{- $readsTrust := has $name (list "resource-as" "resource-server") }}
+          {{- if or $svc.env $readsTrust }}
           env:
             {{- range $key, $value := $svc.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
+            {{- if $readsTrust }}
+            - name: TRUST_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.trustAdmin.existingSecret }}
+                  key: {{ $.Values.trustAdmin.key }}
+                  optional: true
             {{- end }}
           {{- end }}
           {{- if and (eq $name "resource-as") $.Values.persistence.resourceAsTrustRegistry.enabled }}

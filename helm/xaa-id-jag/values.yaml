@@ -24,6 +24,11 @@ persistence:
     size: 1Gi
     mountPath: /data/trust-registry
 
+# A secret holding the token the trust pages need (`make trust-token`). Without it they are closed to everybody.
+trustAdmin:
+  existingSecret: xaa-trust-admin
+  key: token
+
 services:
   idp-server:
     replicaCount: 1
@@ -71,6 +76,7 @@ services:
       - /app/app.jar
     args: []
     env:
+      RESOURCE_AS_URL: http://xaa-id-jag-resource-as:9001
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://xaa-id-jag-resource-as:9001/oauth2/jwks
 
   app-web:
