@@ -8,3 +8,27 @@ services:
         strip_path: false
         request_buffering: false
         response_buffering: false
+  - name: acme-crm
+    url: http://acme-crm:3004
+    routes:
+      - name: acme-crm
+        paths: ["/crm/mcp", "/.well-known/oauth-protected-resource/crm/mcp"]
+        strip_path: false
+        request_buffering: false
+        response_buffering: false
+  - name: acme-tickets
+    url: http://acme-tickets:3004
+    routes:
+      - name: acme-tickets
+        paths: ["/tickets/mcp", "/.well-known/oauth-protected-resource/tickets/mcp"]
+        strip_path: false
+        request_buffering: false
+        response_buffering: false
+  - name: acme-services
+    url: http://acme-services:3004
+    routes:
+      - name: acme-services
+        paths: ["/services/mcp", "/.well-known/oauth-protected-resource/services/mcp"]
+        strip_path: false
+        request_buffering: false
+        response_buffering: false

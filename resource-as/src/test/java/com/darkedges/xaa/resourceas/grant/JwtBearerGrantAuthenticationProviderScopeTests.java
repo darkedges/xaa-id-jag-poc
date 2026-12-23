@@ -97,8 +97,8 @@ class JwtBearerGrantAuthenticationProviderScopeTests {
         when(registeredClient.getClientId()).thenReturn(CLIENT_ID);
         when(registeredClient.getScopes()).thenReturn(Set.of("todos.read", "todos.completed.read", "todos.incomplete.read", "todos.stats.read"));
         when(registeredClient.getAuthorizationGrantTypes()).thenReturn(Set.of(new org.springframework.security.oauth2.core.AuthorizationGrantType("urn:ietf:params:oauth:grant-type:jwt-bearer")));
-        when(props.getDefaultResource()).thenReturn("https://mcp.xaa.darkedges.com/mcp");
-        when(props.getAllowedResources()).thenReturn(Set.of("https://mcp.xaa.darkedges.com/mcp"));
+        when(props.client(CLIENT_ID)).thenReturn(new ResourceAsProperties.Client(CLIENT_ID, "secret", null, List.of(new ResourceAsProperties.Resource(
+                "https://mcp.xaa.darkedges.com/mcp", Set.of("todos.read", "todos.completed.read", "todos.incomplete.read", "todos.stats.read")))));
 
         OAuth2ClientAuthenticationToken clientAuth = mock(OAuth2ClientAuthenticationToken.class);
         when(clientAuth.isAuthenticated()).thenReturn(true);

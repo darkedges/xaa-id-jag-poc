@@ -25,6 +25,7 @@ import org.springframework.util.StringUtils;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -109,6 +110,13 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
                     OAuth2ErrorCodes.INVALID_GRANT, "Untrusted issuer: " + iss, null));
         }
 
+        // This client's own policy: whose assertions it may bring, and further down for what.
+        ResourceAsProperties.Client policy = props.client(registeredClient.getClientId());
+        if (policy == null || !policy.mayUseIssuer(iss)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_GRANT, "This client may not use assertions from " + iss, null));
+        }
+
         // 5. Validate aud contains this server's issuer URI
         List<String> aud = idJag.getAudience();
         if (aud == null || !aud.contains(props.getIssuer())) {
@@ -146,12 +154,13 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
         }
         Object resourceClaim = idJag.getClaims().get("resource");
-        String resource = resourceClaim == null ? props.getDefaultResource()
-                : resourceClaim instanceof String value ? value : null;
-        if (resource == null || !props.getAllowedResources().contains(resource)) {
+        ResourceAsProperties.Resource allowed = resourceClaim == null || resourceClaim instanceof String
+                ? policy.resource((String) resourceClaim) : null;
+        if (allowed == null) {
             throw new OAuth2AuthenticationException(new OAuth2Error(
-                    "invalid_target", "Unsupported resource", null));
+                    "invalid_target", "This client may not use that resource", null));
         }
+        String resource = allowed.uri();
 
         // 8. Extract identity information from the ID-JAG
         String sub = idJag.getSubject();
@@ -160,10 +169,16 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
         Set<String> scopes = StringUtils.hasText(scopeStr)
                 ? new java.util.LinkedHashSet<>(List.of(scopeStr.trim().split("\\s+")))
                 : Collections.emptySet();
-        if (!registeredClient.getScopes().containsAll(scopes)) {
+        if (!allowed.scopes().containsAll(scopes)) {
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_SCOPE);
         }
         scopeStr = String.join(" ", scopes);
+
+        // Who is acting for the user, when the identity provider says so. Passed on, so the resource can tell the two apart.
+        Object actor = idJag.getClaims().get("act");
+        if (actor != null && !isActor(actor, 0)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, "Malformed act claim", null));
+        }
 
         // 9. Issue a standard access token signed with this server's own key
         Instant expiresAt = now.plusSeconds(300);
@@ -183,6 +198,9 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
             claimsBuilder.claim("email", email);
         }
         claimsBuilder.claim("client_id", registeredClient.getClientId());
+        if (actor != null) {
+            claimsBuilder.claim("act", actor);
+        }
 
         Jwt accessJwt = jwtEncoder.encode(JwtEncoderParameters.from(jwsHeader, claimsBuilder.build()));
 
@@ -195,6 +213,12 @@ public class JwtBearerGrantAuthenticationProvider implements AuthenticationProvi
 
         return new OAuth2AccessTokenAuthenticationToken(
                 registeredClient, clientPrincipal, accessToken, null, java.util.Map.of("resource", resource));
+    }
+
+    /** RFC 8693 section 4.1: an object with the actor's {@code sub}, and perhaps the actor before it. */
+    private static boolean isActor(Object value, int depth) {
+        return depth < 5 && value instanceof Map<?, ?> actor && actor.get("sub") instanceof String sub && StringUtils.hasText(sub)
+                && (!actor.containsKey("act") || isActor(actor.get("act"), depth + 1));
     }
 
     @Override

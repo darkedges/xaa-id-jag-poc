@@ -7,14 +7,21 @@ export const resourceScopes = {
     "todo0://todos/stats": "todos.stats.read",
 };
 
-export function createAuth({ issuer, resource, jwksUrl, key }) {
+/** The scope a request to the todo server needs, if any. */
+function todoScope(body) {
+    const uri = body?.method === "resources/read" ? body.params?.uri
+        : body?.method === "tools/call" && body.params?.name === "todo.read" ? body.params?.arguments?.uri : null;
+    return resourceScopes[uri];
+}
+
+export function createAuth({ issuer, resource, jwksUrl, key, scopes = Object.values(resourceScopes), scopeFor = todoScope }) {
     const metadataUrl = new URL("/.well-known/oauth-protected-resource" + new URL(resource).pathname,
         resource).href;
     const jwks = key ?? createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 5000 });
     return {
         metadata: {
             resource, authorization_servers: [issuer],
-            scopes_supported: Object.values(resourceScopes), bearer_methods_supported: ["header"],
+            scopes_supported: scopes, bearer_methods_supported: ["header"],
         },
         async authenticate(req, res, next) {
             const match = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "");
@@ -33,7 +40,8 @@ export function createAuth({ issuer, resource, jwksUrl, key }) {
                     throw new Error("Invalid claims");
                 }
                 req.auth = {
-                    token: match[1], identity: JSON.stringify([payload.iss, payload.sub, payload.client_id]),
+                    token: match[1], identity: JSON.stringify([payload.iss, payload.sub, payload.client_id, payload.act?.sub]),
+                    subject: payload.sub, clientId: payload.client_id, actor: payload.act?.sub,
                     scopes: new Set(payload.scope.split(/\s+/)),
                 };
             } catch {
@@ -43,10 +51,7 @@ export function createAuth({ issuer, resource, jwksUrl, key }) {
             next();
         },
         authorize(req, res, next) {
-            const uri = req.body?.method === "resources/read" ? req.body.params?.uri
-                : req.body?.method === "tools/call" && req.body.params?.name === "todo.read"
-                    ? req.body.params?.arguments?.uri : null;
-            const scope = resourceScopes[uri];
+            const scope = scopeFor(req.body);
             if (scope && !req.auth.scopes.has(scope)) {
                 return res.set("WWW-Authenticate",
                     `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="${metadataUrl}"`)

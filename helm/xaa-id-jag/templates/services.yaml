@@ -52,11 +52,22 @@ spec:
             periodSeconds: 5
           {{- $env := include "xaa-id-jag.environment" (dict "root" $ "name" $name "service" $svc) | fromYaml }}
           {{- $ownsTrust := eq $name "resource-as" }}
-          {{- if or $env $ownsTrust }}
+          {{- $secretKeys := list }}
+          {{- if $.Values.clientSecrets.existingSecret }}
+          {{- $secretKeys = include "xaa-id-jag.clientSecretKeys" $name | splitList " " | compact }}
+          {{- end }}
+          {{- if or $env $ownsTrust $secretKeys }}
           env:
             {{- range $key, $value := $env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
+            {{- range $secretKeys }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.clientSecrets.existingSecret }}
+                  key: {{ . }}
             {{- end }}
             {{- if $ownsTrust }}
             - name: TRUST_ADMIN_TOKEN

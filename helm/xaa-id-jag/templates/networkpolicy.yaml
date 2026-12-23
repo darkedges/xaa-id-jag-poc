@@ -1,5 +1,11 @@
 {{- if and .Values.kong.enabled .Values.networkPolicy.enabled }}
-{{- range $component, $caller := dict "mcp-app" "kong" "resource-server" "mcp-app" }}
+{{- $callers := dict "mcp-app" "kong" "resource-server" "mcp-app" }}
+{{- range $name, $_ := .Values.services }}
+{{- if hasPrefix "acme-" $name }}
+{{- $_ := set $callers $name "kong" }}
+{{- end }}
+{{- end }}
+{{- range $component, $caller := $callers }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
