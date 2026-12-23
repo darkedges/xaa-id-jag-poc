@@ -17,6 +17,7 @@ $default = Render @()
 if ([regex]::Matches($default, '(?m)^kind: Deployment$').Count -ne 6) { throw 'Expected six deployments' }
 if ([regex]::Matches($default, '(?m)^kind: NetworkPolicy$').Count -ne 2) { throw 'Expected two backend policies' }
 Reject-Match $default 'NEXT_PUBLIC_\w*SECRET|RESOURCE_CLIENT_SECRET|IDP_CLIENT_SECRET'
+if ([regex]::Matches($default, 'TRUST_ADMIN_TOKEN').Count -ne 1) { throw 'Only the Resource AS may hold the trust token' }
 Require-Match $default 'path: /status/ready'
 
 $ingress = Render @('--show-only', 'templates/ingress.yaml')

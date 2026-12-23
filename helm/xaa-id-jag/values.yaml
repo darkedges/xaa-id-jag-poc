@@ -45,6 +45,11 @@ kong:
 networkPolicy:
   enabled: true
 
+# A secret holding the token the trust pages need (`make trust-token`). Without it they are closed to everybody.
+trustAdmin:
+  existingSecret: xaa-trust-admin
+  key: token
+
 services:
   idp-server:
     replicaCount: 1

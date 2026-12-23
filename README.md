@@ -129,6 +129,15 @@ helm upgrade --install xaa-id-jag ./helm/xaa-id-jag `
   --set registrySecret.dockerconfigjson=<base64-encoded-config>
 ```
 
+## Trust pages
+
+`/admin/trust` on the Resource AS decides whose ID-JAGs it accepts. Every call needs `Authorization: Bearer <token>`, where the token is `TRUST_ADMIN_TOKEN` (at least 32 characters). Without
+one the pages are closed to everybody. The Resource Server and the MCP server accept only the Resource AS's own tokens.
+
+- **Kubernetes:** `make deploy` makes the token once, in the secret `xaa-trust-admin`, and upgrades the release. `make copy-trust-token` puts
+  it on the clipboard for the admin page. `make check` shows that the public pages are closed.
+- **Docker Compose:** set `TRUST_ADMIN_TOKEN` before `docker compose up`.
+
 ## Project Structure
 
 ```text

@@ -39,6 +39,8 @@ services:
       - "9001:9001"
     environment:
       RESOURCE_AS_TRUST_STORE_FILE: /data/trust-registry/trust-registry.json
+      # At least 32 characters. Without it the trust pages are closed to everybody.
+      TRUST_ADMIN_TOKEN: ${TRUST_ADMIN_TOKEN:-}
     volumes:
       - resource-as-trust-registry:/data/trust-registry
     depends_on:
@@ -56,6 +58,8 @@ services:
     container_name: xaa-resource-server
     ports:
       - "9002:9002"
+    environment:
+      RESOURCE_AS_URL: http://auth.xaa.darkedges.com:9001
     depends_on:
       - resource-as
     networks:

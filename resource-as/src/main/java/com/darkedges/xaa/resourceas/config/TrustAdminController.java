@@ -28,8 +28,7 @@ import java.util.regex.Pattern;
  * DELETE /admin/trust?issuer=... – remove a trusted IDP by issuer URI
  * </pre>
  *
- * This endpoint is intentionally unauthenticated in this PoC.
- * In production it should be protected (e.g. require an admin Bearer token).
+ * Every call needs {@code Authorization: Bearer <resource-as.trust-admin-token>} (see {@link SecurityConfig}).
  */
 @RestController
 @RequestMapping("/admin/trust")

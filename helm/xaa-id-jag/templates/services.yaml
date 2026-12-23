@@ -51,11 +51,20 @@ spec:
             initialDelaySeconds: 3
             periodSeconds: 5
           {{- $env := include "xaa-id-jag.environment" (dict "root" $ "name" $name "service" $svc) | fromYaml }}
-          {{- if $env }}
+          {{- $ownsTrust := eq $name "resource-as" }}
+          {{- if or $env $ownsTrust }}
           env:
             {{- range $key, $value := $env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
+            {{- if $ownsTrust }}
+            - name: TRUST_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.trustAdmin.existingSecret }}
+                  key: {{ $.Values.trustAdmin.key }}
+                  optional: true
             {{- end }}
           {{- end }}
           {{- with $svc.envFrom }}

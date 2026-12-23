@@ -23,12 +23,6 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
 
-    private final TrustedIssuersRegistry trustedIssuersRegistry;
-
-    public SecurityConfig(TrustedIssuersRegistry trustedIssuersRegistry) {
-        this.trustedIssuersRegistry = trustedIssuersRegistry;
-    }
-
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
             @org.springframework.beans.factory.annotation.Value("${resource-server.issuer:https://auth.xaa.darkedges.com}") String issuer,
