@@ -38,7 +38,6 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- $_ := set $env "RESOURCE_AS_ISSUER" $identity.resourceAsIssuer -}}
 {{- $_ := set $env "RESOURCE_AS_TRUSTED_IDP_ISSUER" $identity.idpIssuer -}}
 {{- $_ := set $env "RESOURCE_AS_TRUSTED_IDP_JWKS_URI" (printf "%s/oauth2/jwks" (index $urls "idp-server")) -}}
-{{- $_ := set $env "RESOURCE_AS_TRUST_STORE_FILE" (printf "%s/trust-registry.json" $root.Values.persistence.resourceAsTrustRegistry.mountPath) -}}
 {{- $_ := set $env "ACME_IDP_ISSUER" $identity.acmeIdpIssuer -}}
 {{- if $identity.acmeIdpIssuer -}}
 {{- $_ := set $env "ACME_IDP_JWKS_URI" (default (printf "%s/jwks" $identity.acmeIdpIssuer) $identity.acmeIdpJwksUri) -}}

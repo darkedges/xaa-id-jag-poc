@@ -14,24 +14,24 @@ TAG       := $(shell git rev-parse --short HEAD)
 export DOCKER_REPO := darkedges
 export IMAGE_TAG   := $(TAG)
 
-.PHONY: help images secrets copy-trust-token copy-client-secret deploy check
+.PHONY: help images secrets remove-trust-token copy-client-secret deploy check
 help:
 	@echo make images            build the five images, tagged with this commit
 	@echo make secrets           make the missing secrets in Kubernetes, without printing them
-	@echo make copy-trust-token  put that token on the clipboard, for the admin page
 	@echo make copy-client-secret KEY=FINANCE_TOOLS_GATEWAY_SECRET   put a client secret on the clipboard
 	@echo make deploy            build, make the missing secrets, and upgrade the release
-	@echo make check             show that the public trust pages are closed
+	@echo make check             show that the public pages answer as they should
+	@echo make remove-trust-token delete the secret that the removed administrator page used
 
 images:
 	docker compose build $(SERVICES)
 
 secrets:
-	node scripts/cluster-secret.mjs create $(NAMESPACE) xaa-trust-admin token
 	node scripts/cluster-secret.mjs create $(NAMESPACE) xaa-client-secrets $(SECRETS)
 
-copy-trust-token:
-	node scripts/cluster-secret.mjs copy $(NAMESPACE) xaa-trust-admin token
+# Once, after the first deploy without the administrator page. Nothing uses the secret any more.
+remove-trust-token:
+	kubectl -n $(NAMESPACE) delete secret xaa-trust-admin --ignore-not-found
 
 copy-client-secret:
 	node scripts/cluster-secret.mjs copy $(NAMESPACE) xaa-client-secrets $(KEY)
@@ -42,4 +42,4 @@ deploy: images secrets
 	$(MAKE) check
 
 check:
-	node scripts/check-trust-pages.mjs
+	node scripts/check-public-pages.mjs

@@ -14,17 +14,8 @@ registrySecret:
   # {"auths":{"https://index.docker.io/v1/":{"username":"user","password":"pass","auth":"..."}}}
   dockerconfigjson: ""
 
-persistence:
-  resourceAsTrustRegistry:
-    enabled: true
-    existingClaim: ""
-    storageClassName: ""
-    accessModes:
-      - ReadWriteOnce
-    size: 1Gi
-    mountPath: /data/trust-registry
-
 # Canonical identifiers must match the IdP and Resource AS policy.
+# The Resource AS accepts ID-JAGs from idpIssuer and acmeIdpIssuer, and from nobody else.
 identity:
   idpIssuer: https://idp.xaa.darkedges.com
   resourceAsIssuer: https://auth.xaa.darkedges.com
@@ -50,11 +41,6 @@ kong:
 # Requires a NetworkPolicy-capable CNI. Restricts MCP to Kong and the API to MCP.
 networkPolicy:
   enabled: true
-
-# A secret holding the token the trust pages need (`make trust-token`). Without it they are closed to everybody.
-trustAdmin:
-  existingSecret: xaa-trust-admin
-  key: token
 
 # A secret holding each client's secret (`make secrets`). A service gets only the ones it needs, and does not start without them.
 # Empty: the demo clients use the published demo secret, and Acme's clients are switched off.

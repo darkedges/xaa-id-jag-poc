@@ -66,7 +66,7 @@ The web app receives token-endpoint credentials only server-side. MCP receives n
 - `services.<name>.image`, `.resources`, `.env`, `.envFrom`: application configuration.
 - `networkPolicy.enabled: false`: omit policies if isolation is implemented elsewhere.
 - `kong.enabled: false`: route ingress directly to the authenticated MCP app and omit Kong-specific backend policies. This does not enable REST mode.
-- `persistence.resourceAsTrustRegistry`: existing claim, mount path and storage settings. The generated trust-store path follows the mount path.
+- `identity.idpIssuer` and `identity.acmeIdpIssuer`: the two identity providers whose ID-JAGs the Resource AS accepts. To change them, change the values and upgrade.
 - `namespace.name`: set this to the namespace passed to Helm. Existing naming behavior is preserved; use distinct `fullnameOverride` values for multiple installations in one namespace.
 
 Client secrets come from the Secret named in `clientSecrets.existingSecret`, which `make secrets` makes. Each service gets only the keys it needs: `IDP_CLIENT_SECRET`, `RESOURCE_CLIENT_SECRET`, `FINANCE_TOOLS_GATEWAY_SECRET` and `INVOICE_REVIEW_AGENT_SECRET`. A service that needs one does not start without it. Restart the services after changing a value.
@@ -83,4 +83,4 @@ helm lint helm/xaa-id-jag
 helm template xaa-id-jag helm/xaa-id-jag -f deployment-values.yaml
 ```
 
-Render checks cover gateway routing, private-backend defaults, generated URLs with custom names/ports, Secret references, persistence and optional modes. They do not deploy resources or verify the cluster's CNI, ingress controller or certificates.
+Render checks cover gateway routing, private-backend defaults, generated URLs with custom names/ports, Secret references and optional modes. They do not deploy resources or verify the cluster's CNI, ingress controller or certificates.

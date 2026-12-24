@@ -1,7 +1,5 @@
-// Shows that nobody without the token can read the trust pages, that the API behind the MCP server is not public, and that the rest
-// answers. Only reads.
+// Shows that the API behind the MCP server is not public, that removed pages are gone, and that the rest answers. Only reads.
 const pages = [
-  ['https://auth.xaa.darkedges.com/admin/trust', [401]],
   ['https://auth.xaa.darkedges.com/oauth2/jwks', [200]],
   ['https://api.xaa.darkedges.com/api/v1/todos', [404]],
   ['https://mcp.xaa.darkedges.com/mcp', [401]],
@@ -11,6 +9,9 @@ const pages = [
     [`https://mcp.xaa.darkedges.com/.well-known/oauth-protected-resource/${name}/mcp`, [200]],
   ]),
   ['https://app.xaa.darkedges.com/', [200]],
+  // The trusted identity providers are fixed settings, with no page to change them.
+  ['https://auth.xaa.darkedges.com/admin/trust', [404]],
+  ['https://app.xaa.darkedges.com/admin', [404]],
   // Development pages: two gave out ID tokens, one ran tests. Gone.
   ['https://idp.xaa.darkedges.com/test/id-token?clientId=check', [404]],
   ['https://app.xaa.darkedges.com/api/demo/id-token', [404]],

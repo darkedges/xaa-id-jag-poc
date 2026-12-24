@@ -31,7 +31,6 @@ export async function GET() {
         resourceScopeIncomplete: process.env.NEXT_PUBLIC_RESOURCE_SCOPE_INCOMPLETE ?? process.env.NEXT_PUBLIC_RESOURCE_SCOPES ?? defaultResourceScopes,
         resourceScopeStats: process.env.NEXT_PUBLIC_RESOURCE_SCOPE_STATS ?? process.env.NEXT_PUBLIC_RESOURCE_SCOPES ?? defaultResourceScopes,
         resourceClientId: process.env.NEXT_PUBLIC_RESOURCE_CLIENT_ID ?? "xaa-resource-client",
-        resourceAsAdminUrl: process.env.NEXT_PUBLIC_RESOURCE_AS_ADMIN_URL ?? "https://auth.xaa.darkedges.com",
         // Confidential credentials remain in the grant route.
         idpClientId: process.env.NEXT_PUBLIC_IDP_CLIENT_ID ?? "xaa-client",
         idpClientSecret: "",
