@@ -25,7 +25,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
@@ -69,8 +68,6 @@ class ClientPolicyTests {
         serve("/demo", demoKey);
         keys.start();
         String base = "http://127.0.0.1:" + keys.getAddress().getPort();
-        var file = Files.createTempDirectory("trust").resolve("trust.json");
-        registry.add("resource-as.trust-store-file", file::toString);
         registry.add("resource-as.trusted-idp-jwks-uri", () -> base + "/demo");
         registry.add("ACME_IDP_ISSUER", () -> AUTHSTACK);
         registry.add("ACME_IDP_JWKS_URI", () -> base + "/authstack");

@@ -12,18 +12,17 @@ spring:
 
 resource-as:
   issuer: https://auth.xaa.darkedges.com
-  # Issuer of the IDP whose ID-JAGs this server trusts - validated against the 'iss' claim
+  # Whose ID-JAGs this server accepts: the demo's own identity provider and, when it is set, the one Acme's customers use. Fixed at startup.
+  # Issuer of the demo's IDP - validated against the 'iss' claim
   trusted-idp-issuer: https://idp.xaa.darkedges.com
   # IDP JWKS endpoint - internal Docker URL so key fetching stays on the container network
   trusted-idp-jwks-uri: http://idp.xaa.darkedges.com:9000/oauth2/jwks
-  # Needed on every /admin/** call. At least 32 characters; without it nobody can use them.
-  trust-admin-token: ${TRUST_ADMIN_TOKEN:}
-  # The identity provider Acme's customers use, such as an AuthStack environment. Trusted from the start when it is set.
+  # The identity provider Acme's customers use, such as an AuthStack environment.
   acme-idp-issuer: ${ACME_IDP_ISSUER:}
   acme-idp-jwks-uri: ${ACME_IDP_JWKS_URI:}
   # Who may use what. A client with no secret, or an empty issuer, is not registered.
   clients:
-    # The step by step demo. It names no issuer, so any identity provider on the trust list may be tried with it.
+    # The step by step demo. It names no issuer, so either trusted identity provider may be used with it.
     - client-id: xaa-resource-client
       client-secret: ${RESOURCE_CLIENT_SECRET:secret}
       resources:
@@ -45,8 +44,6 @@ resource-as:
       resources:
         - uri: ${ACME_SERVICES_RESOURCE:https://mcp.xaa.darkedges.com/services/mcp}
           scopes: [services.read]
-  # Persist dynamic trust entries so they survive restarts/pod replacements.
-  trust-store-file: ${RESOURCE_AS_TRUST_STORE_FILE:/data/trust-registry/trust-registry.json}
 
 logging:
   level:

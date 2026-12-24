@@ -36,7 +36,7 @@ The Node application verifies RS256 signatures, issuer, audience, `at+jwt` type,
 
 The Spring backend is a private implementation of the **same MCP resource** in this overlay. It independently verifies the same Resource AS token and MCP audience, then enforces operation scopes. It is not a separately audience-bound downstream OAuth API in this deployment. Its port and the Node port are not published. Kong's Admin API is disabled, and the legacy nginx service is not started. REST mode is available in the legacy deployment, not through this overlay's private backend.
 
-Resource access does not derive trust from the list of accepted IdPs. That list belongs to the Resource AS alone, and changing it needs the trust administrator token.
+Resource access does not derive trust from the list of accepted IdPs. That list belongs to the Resource AS alone, and is fixed in its settings.
 
 The grant implementation has an explicit single demo client policy and allows the four todo scopes. What each client may use is the list `resource-as.clients`; the IdP's demo allowlist must agree. Tokens last five minutes. An unexpired ID-JAG may be redeemed again by its authenticated bound client. Unsupported rich authorization and sender-constrained assertions fail closed at the Resource AS.
 

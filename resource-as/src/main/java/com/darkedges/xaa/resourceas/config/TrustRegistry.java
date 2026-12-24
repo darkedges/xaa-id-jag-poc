@@ -1,7 +1,5 @@
 package com.darkedges.xaa.resourceas.config;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
@@ -15,27 +13,19 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Comparator;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Runtime registry of trusted IDPs.
+ * Whose ID-JAGs this server accepts: the identity providers in {@link ResourceAsProperties}, and nobody else.
  * <p>
- * Initialized from {@link ResourceAsProperties} at startup. Entries can be added or removed
- * at runtime via the admin REST API without restarting the server.
+ * The list is read once at startup. Changing it means changing the settings and deploying again.
  * <p>
  * Each entry has a cached {@link JwtDecoder} built lazily from the JWKS URI so that key
  * fetching is deferred until the first token arrives for that issuer.
@@ -43,60 +33,24 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class TrustRegistry {
 
-    private static final Logger logger = LoggerFactory.getLogger(TrustRegistry.class);
-    private static final String DEFAULT_TRUST_STORE_FILE = "/data/trust-registry/trust-registry.json";
-
     /** issuer → trust entry */
-    private final Map<String, TrustEntry> entries = new ConcurrentHashMap<>();
+    private final Map<String, TrustEntry> entries;
 
     /** issuer → cached JwtDecoder */
     private final Map<String, JwtDecoder> decoders = new ConcurrentHashMap<>();
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    private final Path trustStorePath;
 
     public TrustRegistry(ResourceAsProperties props) {
-        String configuredPath = props.getTrustStoreFile();
-        this.trustStorePath = Paths.get(
-                configuredPath == null || configuredPath.isBlank()
-                        ? DEFAULT_TRUST_STORE_FILE
-                        : configuredPath);
-
-        // Load persisted entries first so they are not overwritten by the seed.
-        loadPersistedEntries();
-
-        // Seed the default IDP from application.yml (only adds if not already present;
-        // addEntry also persists the merged state so the seed is preserved going forward).
-        seed(props.getTrustedIdpIssuer(), props.getTrustedIdpJwksUri());
-        seed(props.getAcmeIdpIssuer(), props.getAcmeIdpJwksUri());
+        Map<String, TrustEntry> configured = new HashMap<>();
+        put(configured, props.getTrustedIdpIssuer(), props.getTrustedIdpJwksUri());
+        put(configured, props.getAcmeIdpIssuer(), props.getAcmeIdpJwksUri());
+        this.entries = Map.copyOf(configured);
     }
 
-    private void seed(String issuer, String jwksUri) {
-        if (issuer != null && !issuer.isBlank() && jwksUri != null && !jwksUri.isBlank() && !entries.containsKey(issuer)) {
-            addEntry(issuer, jwksUri);
+    /** An identity provider with no issuer or no keys is not trusted. */
+    private static void put(Map<String, TrustEntry> entries, String issuer, String jwksUri) {
+        if (issuer != null && !issuer.isBlank() && jwksUri != null && !jwksUri.isBlank()) {
+            entries.putIfAbsent(issuer.strip(), new TrustEntry(issuer.strip(), jwksUri.strip()));
         }
-    }
-
-    /** Add (or replace) a trusted IDP entry. */
-    public synchronized void addEntry(String issuer, String jwksUri) {
-        entries.put(issuer, new TrustEntry(issuer, jwksUri));
-        // Evict any previously cached decoder so it gets rebuilt on next use.
-        decoders.remove(issuer);
-        persistEntries();
-    }
-
-    /** Remove a trusted IDP by issuer URI. Returns true if it existed. */
-    public synchronized boolean removeEntry(String issuer) {
-        decoders.remove(issuer);
-        boolean removed = entries.remove(issuer) != null;
-        if (removed) {
-            persistEntries();
-        }
-        return removed;
-    }
-
-    /** Return all registered trust entries (snapshot). */
-    public List<TrustEntry> listEntries() {
-        return new ArrayList<>(entries.values());
     }
 
     /**
@@ -104,7 +58,7 @@ public class TrustRegistry {
      * The decoder is built once and cached.
      */
     public Optional<JwtDecoder> findDecoder(String issuer) {
-        TrustEntry entry = entries.get(issuer);
+        TrustEntry entry = issuer == null ? null : entries.get(issuer);
         if (entry == null) {
             return Optional.empty();
         }
@@ -112,57 +66,9 @@ public class TrustRegistry {
         return Optional.of(decoder);
     }
 
-    /** Returns true if the given issuer is currently trusted. */
+    /** Returns true if the given issuer is trusted. */
     public boolean isTrusted(String issuer) {
-        return entries.containsKey(issuer);
-    }
-
-    private synchronized void loadPersistedEntries() {
-        if (!Files.exists(trustStorePath)) {
-            logger.info("No persisted trust registry found at {}", trustStorePath);
-            return;
-        }
-
-        try {
-            JsonNode root = objectMapper.readTree(trustStorePath.toFile());
-            if (!root.isArray()) {
-                logger.warn("Ignoring malformed trust registry file at {} (expected JSON array)", trustStorePath);
-                return;
-            }
-
-            int loaded = 0;
-            for (JsonNode node : root) {
-                String issuer = node.path("issuer").asText("").strip();
-                String jwksUri = node.path("jwksUri").asText("").strip();
-                if (issuer.isBlank() || jwksUri.isBlank()) {
-                    continue;
-                }
-                entries.put(issuer, new TrustEntry(issuer, jwksUri));
-                decoders.remove(issuer);
-                loaded++;
-            }
-            logger.info("Loaded {} persisted trust entries from {}", loaded, trustStorePath);
-        } catch (IOException e) {
-            logger.warn("Failed to load persisted trust registry from {}", trustStorePath, e);
-        }
-    }
-
-    private synchronized void persistEntries() {
-        try {
-            Path parent = trustStorePath.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-
-            List<Map<String, String>> rows = entries.values().stream()
-                    .sorted(Comparator.comparing(TrustEntry::getIssuer))
-                    .map(e -> Map.of("issuer", e.getIssuer(), "jwksUri", e.getJwksUri()))
-                    .toList();
-
-            objectMapper.writerWithDefaultPrettyPrinter().writeValue(trustStorePath.toFile(), rows);
-        } catch (IOException e) {
-            logger.warn("Failed to persist trust registry to {}", trustStorePath, e);
-        }
+        return issuer != null && entries.containsKey(issuer);
     }
 
     // -------------------------------------------------------------------------

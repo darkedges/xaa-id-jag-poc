@@ -51,12 +51,11 @@ spec:
             initialDelaySeconds: 3
             periodSeconds: 5
           {{- $env := include "xaa-id-jag.environment" (dict "root" $ "name" $name "service" $svc) | fromYaml }}
-          {{- $ownsTrust := eq $name "resource-as" }}
           {{- $secretKeys := list }}
           {{- if $.Values.clientSecrets.existingSecret }}
           {{- $secretKeys = include "xaa-id-jag.clientSecretKeys" $name | splitList " " | compact }}
           {{- end }}
-          {{- if or $env $ownsTrust $secretKeys }}
+          {{- if or $env $secretKeys }}
           env:
             {{- range $key, $value := $env }}
             - name: {{ $key }}
@@ -69,14 +68,6 @@ spec:
                   name: {{ $.Values.clientSecrets.existingSecret }}
                   key: {{ . }}
             {{- end }}
-            {{- if $ownsTrust }}
-            - name: TRUST_ADMIN_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.trustAdmin.existingSecret }}
-                  key: {{ $.Values.trustAdmin.key }}
-                  optional: true
-            {{- end }}
           {{- end }}
           {{- with $svc.envFrom }}
           envFrom:
@@ -86,17 +77,6 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if and (eq $name "resource-as") $.Values.persistence.resourceAsTrustRegistry.enabled }}
-          volumeMounts:
-            - name: resource-as-trust-registry
-              mountPath: {{ $.Values.persistence.resourceAsTrustRegistry.mountPath | quote }}
-          {{- end }}
-      {{- if and (eq $name "resource-as") $.Values.persistence.resourceAsTrustRegistry.enabled }}
-      volumes:
-        - name: resource-as-trust-registry
-          persistentVolumeClaim:
-            claimName: {{ default (printf "%s-resource-as-trust-registry" (include "xaa-id-jag.fullname" $)) $.Values.persistence.resourceAsTrustRegistry.existingClaim }}
-      {{- end }}
 ---
 apiVersion: v1
 kind: Service
