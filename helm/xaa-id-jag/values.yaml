@@ -127,8 +127,6 @@ services:
       NEXT_PUBLIC_RESOURCE_SCOPE_INCOMPLETE: todos.incomplete.read
       NEXT_PUBLIC_RESOURCE_SCOPE_STATS: todos.stats.read
       RESOURCE_CLIENT_ID: xaa-resource-client
-      DEMO_USERNAME: alice
-      DEMO_PASSWORD: password
 
   mcp-app:
     replicaCount: 1

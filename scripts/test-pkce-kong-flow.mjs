@@ -1,48 +1,12 @@
-// Exercise the actual login + authorization-code ID token, not the dev token endpoint.
+// Exercise the actual login + authorization-code ID token.
 import assert from "node:assert/strict";
-import { randomBytes, createHash } from "node:crypto";
+import { signIn } from "./sign-in.mjs";
 
 const idp = process.env.IDP_URL ?? "http://localhost:19000";
 const web = process.env.WEB_URL ?? "http://localhost:19003";
 const kong = process.env.KONG_URL ?? "http://localhost:18000";
-const cookies = new Map();
-async function sessionRequest(path, options = {}) {
-    const response = await fetch(`${idp}${path}`, {
-        ...options, redirect: "manual", signal: AbortSignal.timeout(15000),
-        headers: { ...options.headers,
-            Cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join("; ") },
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-        const pair = cookie.split(";", 1)[0];
-        const index = pair.indexOf("=");
-        cookies.set(pair.slice(0, index), pair.slice(index + 1));
-    }
-    return response;
-}
 const formHeaders = { "Content-Type": "application/x-www-form-urlencoded" };
-await sessionRequest("/login/initiate", { method: "POST", headers: formHeaders,
-    body: new URLSearchParams({ email: "alice@example.com" }) });
-await sessionRequest("/login/otp", { method: "POST", headers: formHeaders,
-    body: new URLSearchParams({ otp: "123456" }) });
-const verifier = randomBytes(32).toString("base64url");
-const state = randomBytes(16).toString("hex");
-const redirectUri = `${web}/auth/callback`;
-const authorization = await sessionRequest("/oauth2/authorize?" + new URLSearchParams({
-    client_id: "xaa-client", response_type: "code", scope: "openid profile email",
-    redirect_uri: redirectUri, state, nonce: randomBytes(16).toString("hex"),
-    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
-}));
-const location = new URL(authorization.headers.get("location"));
-assert.equal(location.searchParams.get("state"), state);
-assert.ok(location.searchParams.get("code"), `Authorization failed: ${location.searchParams.get("error")}`);
-const login = await fetch(`${web}/api/auth/exchange`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: location.searchParams.get("code"), codeVerifier: verifier, redirectUri }),
-});
-const loginData = await login.json();
-assert.equal(login.status, 200, `PKCE exchange failed: ${loginData.data?.error}`);
-const idToken = loginData.data.id_token;
-assert.ok(idToken);
+const idToken = await signIn({ idp, web });
 const header = JSON.parse(Buffer.from(idToken.split(".")[0], "base64url"));
 console.log(`PKCE ID token JOSE type: ${header.typ ?? "(absent)"}`);
 async function grant(body) {

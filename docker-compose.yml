@@ -102,8 +102,6 @@ services:
       NEXT_PUBLIC_IDP_CLIENT_ID: xaa-client
       RESOURCE_CLIENT_ID: xaa-resource-client
       RESOURCE_CLIENT_SECRET: secret
-      DEMO_USERNAME: alice
-      DEMO_PASSWORD: password
     depends_on:
       - idp-server
       - resource-as

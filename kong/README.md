@@ -50,11 +50,11 @@ npm ci
 npm test
 ```
 
-The flow script uses the existing development-only `/test/id-token` endpoint, then performs both real grants and an MCP read through Kong. It checks assertion reuse, rejection of ID tokens and ID-JAGs at MCP, discovery, and scope denial. It never prints credentials or tokens. The HTTP unit suite covers forged signatures, issuer/audience/type/expiry failures, discovery, URI scope checks and session identity binding. Java provider tests cover scope policy and invalid assertion claims.
+The flow script signs in as a browser would, then performs both real grants and an MCP read through Kong. It checks assertion reuse, rejection of ID tokens and ID-JAGs at MCP, discovery, and scope denial. It never prints credentials or tokens. The HTTP unit suite covers forged signatures, issuer/audience/type/expiry failures, discovery, URI scope checks and session identity binding. Java provider tests cover scope policy and invalid assertion claims.
 
-The PKCE script exercises the actual login and authorization-code flow, followed by Steps 2 and 3 through the web BFF and an MCP read through Kong. It covers ID tokens without a JOSE `typ` header, unlike the development token endpoint.
+The PKCE script exercises the actual login and authorization-code flow, followed by Steps 2 and 3 through the web BFF and an MCP read through Kong. It covers ID tokens without a JOSE `typ` header.
 
-This does not certify full draft-04 conformance. Tenant-specific account resolution, persistent signing keys, broader identity assertion formats, rich authorization, sender constraint, and distributed session handling remain outside this single-client PoC. The existing development ID-token endpoint and default passwords are for local testing. The automated checks do not test the browser popup UI or an external MCP client's HTTPS discovery.
+This does not certify full draft-04 conformance. Tenant-specific account resolution, persistent signing keys, broader identity assertion formats, rich authorization, sender constraint, and distributed session handling remain outside this single-client PoC. The login accepts any email address with any six digits, so an ID token from this identity provider proves nothing about a person. The automated checks do not test the browser popup UI or an external MCP client's HTTPS discovery.
 
 To stop the demo without deleting its volume:
 
