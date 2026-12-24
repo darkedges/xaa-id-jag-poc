@@ -156,7 +156,7 @@ one the pages are closed to everybody. The Resource Server and the MCP server ac
 
 | Principal       | Value                            |
 | --------------- | -------------------------------- |
-| Demo user       | `alice` / `password`             |
+| Demo user       | any email address, any six digits |
 | IDP client      | `xaa-client` / `secret`          |
 | Resource client | `xaa-resource-client` / `secret` |
 

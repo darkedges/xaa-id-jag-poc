@@ -106,6 +106,21 @@ function SummaryBar({ results }: { results: TestCaseResult[] }) {
     );
 }
 
+/** The ID token of whoever signed in on the demo page, which keeps it here. */
+function signedInToken(): string {
+    try {
+        const saved = JSON.parse(window.localStorage.getItem("xaa_demo_session_state") ?? "{}") as { tokens?: { idToken?: string } };
+        return saved.tokens?.idToken ?? "";
+    } catch {
+        return "";
+    }
+}
+
+const problem = (error: string): TestRunResponse => ({
+    ok: false,
+    results: [{ name: "Test runner", type: "setup", ok: false, status: 0, durationMs: 0, error }],
+});
+
 export default function TestsPage() {
     const [runState, setRunState] = useState<RunState>("idle");
     const [runResult, setRunResult] = useState<TestRunResponse | null>(null);
@@ -116,23 +131,20 @@ export default function TestsPage() {
         setRunResult(null);
         setExpandedRows(new Set());
         try {
-            const res = await fetch("/api/tests/positive", { cache: "no-store" });
-            const data = (await res.json()) as TestRunResponse;
-            setRunResult(data);
-        } catch (e) {
-            setRunResult({
-                ok: false,
-                results: [
-                    {
-                        name: "Test runner",
-                        type: "setup",
-                        ok: false,
-                        status: 0,
-                        durationMs: 0,
-                        error: String(e),
-                    },
-                ],
+            const idToken = signedInToken();
+            if (!idToken) {
+                setRunResult(problem("Sign in on the demo page first. The tests run as you."));
+                return;
+            }
+            const res = await fetch("/api/tests/positive", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ idToken }),
+                cache: "no-store",
             });
+            setRunResult(res.ok ? ((await res.json()) as TestRunResponse) : problem(`The tests did not start (${res.status}).`));
+        } catch (e) {
+            setRunResult(problem(String(e)));
         } finally {
             setRunState("done");
         }
@@ -178,8 +190,9 @@ export default function TestsPage() {
                         Positive Case Test Suite
                     </h1>
                     <p style={{ color: "#94a3b8", margin: 0, fontSize: "0.9rem" }}>
-                        Runs the full auth flow (ID Token → ID-JAG → Access Token) then tests all
-                        REST and MCP endpoints with the access token.
+                        Runs the full auth flow (ID Token → ID-JAG → Access Token) as the person
+                        signed in on the demo page, then tests all REST and MCP endpoints with the
+                        access token.
                     </p>
                 </div>
 

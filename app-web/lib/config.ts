@@ -11,8 +11,6 @@ export type DemoConfig = {
     idpClientSecret: string;
     resourceClientId: string;
     resourceClientSecret: string;
-    demoUsername: string;
-    demoPassword: string;
 };
 
 function required(name: string, fallback?: string): string {
@@ -36,9 +34,7 @@ export function getDemoConfig(): DemoConfig {
         idpClientId: required("IDP_CLIENT_ID", "xaa-client"),
         idpClientSecret: required("IDP_CLIENT_SECRET", "secret"),
         resourceClientId: required("RESOURCE_CLIENT_ID", "xaa-resource-client"),
-        resourceClientSecret: required("RESOURCE_CLIENT_SECRET", "secret"),
-        demoUsername: required("DEMO_USERNAME", "alice"),
-        demoPassword: required("DEMO_PASSWORD", "password")
+        resourceClientSecret: required("RESOURCE_CLIENT_SECRET", "secret")
     };
 }
 

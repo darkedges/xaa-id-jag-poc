@@ -11,6 +11,9 @@ const pages = [
     [`https://mcp.xaa.darkedges.com/.well-known/oauth-protected-resource/${name}/mcp`, [200]],
   ]),
   ['https://app.xaa.darkedges.com/', [200]],
+  // Development pages that gave out ID tokens. Gone.
+  ['https://idp.xaa.darkedges.com/test/id-token?clientId=check', [404]],
+  ['https://app.xaa.darkedges.com/api/demo/id-token', [404]],
 ];
 let failed = false;
 for (const [url, wanted] of pages) {

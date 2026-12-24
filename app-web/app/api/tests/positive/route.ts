@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getDemoConfig, parseJsonSafe, toBasicAuth } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
@@ -174,43 +174,20 @@ async function runMcpCase(mcpUrl: string, accessToken: string, uri: string): Pro
     }
 }
 
-export async function GET() {
+/** Runs as the person signed in to the demo: the caller sends their ID token, and the identity provider checks it in step 2. */
+export async function POST(req: NextRequest) {
+    const expectedOrigin = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.xaa.darkedges.com";
+    if (req.headers.get("origin") !== expectedOrigin) {
+        return NextResponse.json({ error: "invalid_origin" }, { status: 403 });
+    }
+    const sent = (await req.json().catch(() => null)) as { idToken?: unknown } | null;
+    const idToken = typeof sent?.idToken === "string" ? sent.idToken : "";
+    if (!idToken) {
+        return NextResponse.json({ error: "sign_in_required" }, { status: 401 });
+    }
+
     const cfg = getDemoConfig();
     const results: TestCaseResult[] = [];
-
-    // ── Step 1: Get ID Token ────────────────────────────────────────────────
-    let idToken = "";
-    {
-        const t0 = Date.now();
-        try {
-            const res = await fetch(
-                `${cfg.idpUrl}/test/id-token?clientId=${encodeURIComponent(cfg.idpClientId)}`,
-                {
-                    method: "GET",
-                    headers: { Authorization: `Basic ${toBasicAuth(cfg.demoUsername, cfg.demoPassword)}` },
-                    cache: "no-store",
-                },
-            );
-            const body = (await parseJsonSafe(res)) as Record<string, unknown>;
-            const ok = res.ok && typeof body.id_token === "string";
-            idToken = ok ? (body.id_token as string) : "";
-            results.push({
-                name: "Step 1 — Get ID Token",
-                type: "setup",
-                ok,
-                status: res.status,
-                durationMs: Date.now() - t0,
-                error: ok ? undefined : `Expected id_token in response (status ${res.status})`,
-                data: ok ? undefined : body,
-            });
-        } catch (e) {
-            results.push({ name: "Step 1 — Get ID Token", type: "setup", ok: false, status: 0, durationMs: Date.now() - t0, error: String(e) });
-        }
-    }
-
-    if (!idToken) {
-        return NextResponse.json({ ok: false, results }, { status: 200 });
-    }
 
     // ── Step 2: Token Exchange (ID Token → ID-JAG) ─────────────────────────
     let idJag = "";
