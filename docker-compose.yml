@@ -81,7 +81,6 @@ services:
       RESOURCE_SERVER_URL: http://api.xaa.darkedges.com:9002
       MCP_URL: http://mcp-app:3004
       RESOURCE_AS_ISSUER: https://auth.xaa.darkedges.com
-      RESOURCE_SERVER_ISSUER: https://api.xaa.darkedges.com
       IDP_CLIENT_ID: xaa-client
       IDP_CLIENT_SECRET: secret
       # NEXT_PUBLIC_* vars are embedded into the client bundle at startup

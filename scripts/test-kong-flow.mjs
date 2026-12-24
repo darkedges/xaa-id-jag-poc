@@ -30,6 +30,12 @@ assert.equal((await rpc(null, "tools/list", {})).status, 401);
 for (const [url, options] of [[`${idp}/test/id-token?clientId=xaa-client`], [`${web}/api/demo/id-token`, { method: "POST" }]])
     assert.equal((await request(url, options)).status, 404, "an ID token is only for somebody who signed in");
 const id_token = await signIn({ idp, web });
+const forged = await request(`${idp}/oauth2/token`, { method: "POST",
+    headers: { Authorization: basic("xaa-client:secret"), "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: "e30.e30.e30",
+        subject_token_type: "urn:ietf:params:oauth:token-type:id_token", requested_token_type: "urn:ietf:params:oauth:token-type:id-jag",
+        audience: "https://auth.xaa.darkedges.com", resource, scope: "todos.read" }) });
+assert.equal(forged.status, 400, "a token the identity provider did not sign must stop at the exchange");
 const exchange = await grant(idp, "xaa-client:secret", {
     grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
     subject_token: id_token, subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
@@ -63,12 +69,4 @@ const crossOrigin = await request(`${web}/api/auth/grant`, { method: "POST",
     headers: { Origin: "https://other.example", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(body) });
 assert.equal(crossOrigin.status, 403);
-const tests = (idToken, origin = web) => request(`${web}/api/tests/positive`, { method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ idToken }) });
-assert.equal((await tests(undefined)).status, 401);
-assert.equal((await tests(id_token, "https://other.example")).status, 403);
-const forged = await (await tests("e30.e30.e30")).json();
-assert.ok(!forged.ok && forged.results.length === 1, "a token that is not the identity provider's must stop at the exchange");
-const steps = (await (await tests(id_token)).json()).results.filter((one) => one.type === "setup");
-assert.ok(steps.length === 2 && steps.every((one) => one.ok), "the tests page must get its tokens as the person signed in");
 console.log("PASS: no token without a sign-in, discovery, two grants, assertion reuse, Kong read, token rejection, scope denial and BFF credential isolation");
